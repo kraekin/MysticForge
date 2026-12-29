@@ -1,19 +1,40 @@
-# Battle Enemy Sprites — format & data notes
+# Battle enemy sprites: format and data notes
 
-Documentation for the **Battle enemy graphics** editor (`Edit → Battle enemy graphics…`).
-
-Test with **Final Fantasy Mystic Quest, USA v1.0**, unheadered, CRC32 6b19a2c6, SHA-256 `6151389f33ce2e53db3cd99592440c0020f5f4668f581ce3bd615bc92077f255`.
+Notes for the **Battle enemy graphics** window (Graphics menu). Everything here is the same in USA 1.0 and USA 1.1, and all of it is read from the ROM by `battle_art.py`.
 
 ## ROM layout
 
-* **Pointer table:** file `0x48460` = SNES `$098460` (bank `$09`). **83 entries × 5 bytes**: `[addr_lo, addr_hi, bank, flags, 0x00]`. Entry index == enemy id (matches `monster_stat` at `$02C275`, 83 × 14 bytes, and `monster_name` at `$0CCBA0`, 81 × 16 bytes). Entries **0–80 are real**; **81–82 are junk** (bogus pointers) and are hidden in the editor.
-* **Art location:** `file = bank*0x8000 + (addr - 0x8000)`. Art lives in banks `$09–$0B` (file `0x48000`–`~0x5EB6A`). The region ends where a 2-byte pointer table begins near file `0x5EB6A`.
-* **Tile format:** **3bpp** (3 bit-planes, 8 colors), **24 bytes** per 8×8 tile, contiguous. `bytes[0..15]` = plane0/plane1 interleaved per row; `bytes[16..23]` = plane2.
-* **Decompression (ExpandSecondHalfWithZeros):** each 24-byte ROM tile → 32-byte 4bpp VRAM tile: `vram[0..15] = src[0..15]`; `vram[16..31] = [src16,0, src17,0, …, src23,0]` (plane 3 = 0).
-* **Palette:** not stored in the tiles (indices 0–7 only). Each OBJ tile picks a palette via its OAM attribute, so one enemy can use **multiple palettes** (the Dark King). The editor derives a per-tile palette from reference art.
-* **Composition:** tiles are **not** row-major; the game places them with per-tile positions and reuses tiles across cells/frames. The editor uses precomputed **placements** to compose each enemy.
+* **Enemy records:** `$098460`, 5 bytes for each of the 81 enemies: art address (3 bytes), first palette number, second palette number. The index is the enemy number, the same as in the stats (`$02C275`) and names (`$0CCBA0`).
+* **Palettes:** `$098000`, 70 palettes of 8 colours (16 bytes). Colour 0 is see-through.
+* **Tiles:** 3bpp, 24 bytes per 8×8 tile. Bytes 0-15 hold planes 0 and 1 in turn for each row, bytes 16-23 hold plane 2. All tiles of an enemy are stored in one piece. Enemies that only differ in colour share the same art; there are 37 drawings.
+* **Art areas** (file offsets): `$485F5-$4FB9C`, `$50618-$57DCF`, `$5971C-$5EB4B`. The 3,430 tiles of all enemies fill them exactly. The gaps hold other data, so the editor refuses changes there.
+* **Shape:** `$02D8BF`, one byte per enemy (0-36).
+* **Mask sizes:** `$02D96C`, 4 records of 5 words: first shape, last shape + 1, offset of the masks, bytes per mask, number of poses.
 
-## Editing model
+| Shapes | Bytes per mask | Tiles across × down | Poses |
+|---|---|---|---|
+| 0-23 | 5 | 6 × 6 | 2 |
+| 24-31 | 8 | 8 × 8 | 3 |
+| 32-35 | 13 | 10 × 10 | 4 |
+| 36 (Dark King) | 35 | 28 × 10 | 4 |
 
-* Edits are sparse `battle_graphic` changes keyed by tile **file offset**, span fixed at **24 bytes**. An edit can never change size or shift data (the expansion is fixed 24→32), and `span` rejects out-of-range/table offsets and any byte index ≥ 24, so the pointer table is protected.
-* PNG **export/import**: export writes an indexed PNG of the composed frame; import maps each cell's pixels back to tile indices via that cell's palette (round-trip is lossless for correctly-placed enemies).
+## How a pose is put together
+
+Each pose has two masks with one bit per cell, row by row, highest bit first: the tile mask at `$0A8000` and a second mask at the same position from `$0A830C`.
+
+| Tile mask | Second mask | Meaning |
+|---|---|---|
+| 1 | 0 | Next stored tile, first palette |
+| 1 | 1 | Next stored tile, second palette |
+| 0 | 1 | Empty the cell |
+| 0 | 0 | Keep what the pose before showed |
+
+Dark King has `$FF` as second palette number. The game then uses palette 40 as the first one and 41, 42, 43, 43 as the second one for his four forms.
+
+The code is at `$02D80B` (records and palettes), `$02D910` (mask sizes) and `$02D597` (masks).
+
+## Editing
+
+* Changes are stored as `battle_graphic` edits by the file offset of the tile, always 24 bytes.
+* Which cell has a tile cannot be changed, so an enemy keeps its outline of 8×8 cells.
+* An imported PNG has to have the size of the exported one. Colours the enemy does not have become the closest one it has.

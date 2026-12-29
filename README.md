@@ -21,7 +21,7 @@
 ## Latest Updates
 
 ### Oct 30, 2026
-* **Battle Enemy Graphics:** New **Battle enemy graphics** editor (Edit menu → *Battle enemy graphics…*). Paint the large in-battle enemy sprites. Pick an enemy, pick a tile, paint with 8 colors; PNG import/export; edits persist and are written on export.
+* **Battle Enemy Graphics:** Draw the large enemies of the battles (Graphics menu → *Battle enemy graphics…*). Every enemy is shown in all its poses with the colours of the game. Paint tile by tile, or export a pose as a PNG and import it again.
 
 ### Sept 19, 2026
 * **Map/Overworld Editing:** Various enhancements and additions to map and overworld editing. Tile sizes are bigger and easier to see. you can add new overworld locations and maps, change their name on the overworld. change map sizes, etc. 
