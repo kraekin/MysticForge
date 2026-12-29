@@ -2,12 +2,13 @@
 import re
 import numpy as np
 from PySide6.QtCore import Qt,QSize,Signal
-from PySide6.QtGui import QAction,QColor,QIcon,QImage,QKeySequence,QPainter,QPen,QPixmap
+from PySide6.QtGui import QAction,QColor,QIcon,QKeySequence,QPainter,QPen,QPixmap
 from PySide6.QtWidgets import (QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QGridLayout,QLabel,QLineEdit,QComboBox,QPushButton,QCheckBox,QListWidget,QListWidgetItem,QSplitter,QScrollArea,QFileDialog,QMessageBox)
 from .battle_art import ENEMIES,TILE,read,colors,indices,picture
 from .database import name
 from .pixel_editor import PixelCanvas
 from .pixels import encode_3bpp
+from .png_art import fit,read_png,write_png
 from .render import decode_3bpp,qimage
 from .ui_kit import COLORS,L,M,XL,set_margins
 
@@ -163,26 +164,19 @@ class BattleEnemyWindow(QMainWindow):
         path,_=QFileDialog.getSaveFileName(self,'Export PNG',title+'.png','PNG picture (*.png)')
         if not path:return
         if not path.lower().endswith('.png'):path+='.png'
-        shown=indices(self.data(),self.cells,self.columns,self.rows);numbers=sorted({p for _,p in self.cells.values()});image=QImage(shown.shape[1],shown.shape[0],QImage.Format.Format_Indexed8)
-        image.setColorTable([QColor(*c,255 if i else 0).rgba() for n in numbers for i,c in enumerate(colors(self.w.project.rom.data,n))])
-        for y,row in enumerate(shown):
-            for x,v in enumerate(row):image.setPixel(x,y,numbers.index(v>>3)*8+int(v&7) if v else 0)
-        if image.save(path,'PNG'):self.feedback.setText(f'Saved {path}')
+        shown=indices(self.data(),self.cells,self.columns,self.rows);numbers=sorted({p for _,p in self.cells.values()})
+        if write_png(path,np.where(shown>0,np.searchsorted(numbers,shown>>3)*8+(shown&7),0),[c for n in numbers for c in colors(self.w.project.rom.data,n)]):self.feedback.setText(f'Saved {path}')
         else:QMessageBox.warning(self,'Export PNG',f'The picture could not be saved to:\n{path}')
     def import_png(self):
         path,_=QFileDialog.getOpenFileName(self,'Import PNG','','PNG picture (*.png)')
         if not path:return
-        image=QImage(path);width,height=self.columns*8,self.rows*8
-        if image.isNull():QMessageBox.warning(self,'Import PNG',f'This picture could not be read:\n{path}');return
-        if (image.width(),image.height())!=(width,height):QMessageBox.warning(self,'Import PNG',f'This picture is {image.width()} × {image.height()} pixels. It has to be {width} × {height}, the same size as the exported one.');return
-        image=image.convertToFormat(QImage.Format.Format_RGBA8888);rgba=np.frombuffer(bytes(image.constBits()),np.uint8).reshape(height,-1,4)[:,:width].astype(int)
-        changes={};left=rgba[:,:,3]>=128;outside=left.copy();other=0
+        rgba=read_png(path);width,height=self.columns*8,self.rows*8
+        if rgba is None:QMessageBox.warning(self,'Import PNG',f'This picture could not be read:\n{path}');return
+        if rgba.shape[:2]!=(height,width):QMessageBox.warning(self,'Import PNG',f'This picture is {rgba.shape[1]} × {rgba.shape[0]} pixels. It has to be {width} × {height}, the same size as the exported one.');return
+        changes={};outside=rgba[:,:,3]>=128;other=0
         for cell,(tile,number) in self.cells.items():
-            y,x=cell//self.columns*8,cell%self.columns*8;part=rgba[y:y+8,x:x+8];outside[y:y+8,x:x+8]=False;now=decode_3bpp(self.w.project.fixed('battle_graphic',tile))
-            distance=((part[:,:,None,:3]-np.array(colors(self.w.project.rom.data,number))[None,None])**2).sum(3);distance[:,:,0]=1<<30;solid=left[y:y+8,x:x+8];nearest=distance.min(2)
-            # Two colours of a palette can look alike, so a pixel that still fits keeps its number.
-            new=np.where(np.take_along_axis(distance,now[:,:,None].astype(int),2)[:,:,0]==nearest,now,distance.argmin(2));other+=int((solid&(nearest>192)).sum())
-            changes.update(self.changes(tile,np.where(solid,new,0).astype(np.uint8)))
+            y,x=cell//self.columns*8,cell%self.columns*8;outside[y:y+8,x:x+8]=False
+            new,strange=fit(rgba[y:y+8,x:x+8],decode_3bpp(self.w.project.fixed('battle_graphic',tile)),colors(self.w.project.rom.data,number));other+=strange;changes.update(self.changes(tile,new))
         if changes and not self.w.commit_changes(changes,'Import enemy picture'):return
         notes=['Picture imported.' if changes else 'The picture is the same as the enemy, so nothing changed.']
         if other:notes.append(f'Pixels in a colour the enemy does not have, now the closest one: {other}.')

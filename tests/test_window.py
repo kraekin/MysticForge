@@ -331,33 +331,27 @@ def new_map(window):
     return len(window.project.rom.areas)-1
 
 
-def open_both(window):
+def open_graphics(window):
     from ffmq_editor.metatile_editor import open_metatiles
-    from ffmq_editor.pixel_editor import open_pixels
     open_metatiles(window)
-    open_pixels(window, window.area_id, 3)
 
 
 @pytest.mark.parametrize('closed', [False, True])
 def test_graphics_windows_follow_new_maps(make_window, closed):
     window = make_window(16, True)
-    open_both(window)
+    open_graphics(window)
     if closed:
         window.metatile_window.close()
-        window.pixel_window.close()
     area = new_map(window)
     window.select_area(area)
-    open_both(window)
+    open_graphics(window)
     assert window.metatile_window.area_id == area
-    assert window.pixel_window.area.currentData() == area
     if closed:
         window.metatile_window.close()
-        window.pixel_window.close()
     window.stack.undo()                       # Takes the map away again.
     assert window.area_id < 108 and not window._refreshing
-    open_both(window)
+    open_graphics(window)
     assert window.metatile_window.area_id < 108
-    assert window.pixel_window.area.currentData() < 108
     window.stack.redo()
     window.select_area(area)
     assert window.heading.text() == 'New'
@@ -367,29 +361,29 @@ def test_graphics_windows_survive_opening_another_project(make_window, folder, s
     window = make_window(16, True)
     new_map(window)
     window.select_area(108)
-    open_both(window)
+    open_graphics(window)
     Project(window.project.base_rom).save(folder/'plain.json')
     window.stack.setClean()
     save_as(folder/'plain.json')
     window.open_project()
     assert window.area_id == 0 and window.metatile_window.context.count() == 108
-    open_both(window)
+    open_graphics(window)
 
 
 def test_closed_windows_are_not_redrawn(make_window, monkeypatch):
     from ffmq_editor.database_editor import open_database
     window = make_window(16)
-    open_both(window)
+    open_graphics(window)
     open_database(window)
     seen = []
-    for name in ('metatile_window', 'pixel_window', 'database_window'):
+    for name in ('metatile_window', 'database_window'):
         child = getattr(window, name)
         method = 'project_changed' if name == 'database_window' else 'refresh'
         monkeypatch.setattr(child, method, lambda *a, name=name: seen.append(name))
     window.refresh()
-    assert sorted(seen) == ['database_window', 'metatile_window', 'pixel_window']
+    assert sorted(seen) == ['database_window', 'metatile_window']
     seen.clear()
-    for name in ('metatile_window', 'pixel_window', 'database_window'):
+    for name in ('metatile_window', 'database_window'):
         getattr(window, name).close()
     window.refresh()
     assert not seen

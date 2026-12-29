@@ -383,7 +383,7 @@ class MainWindow(QMainWindow):
         self.action(data,"Fixes for bugs in the game…",lambda:show_fixes(self))
         graphics=self.menuBar().addMenu("G&raphics")
         from .metatile_editor import open_metatiles
-        self.action(graphics,"Tiles…",lambda:open_metatiles(self),"Ctrl+T")
+        self.action(graphics,"Tile graphics…",lambda:open_metatiles(self),"Ctrl+T")
         from .battle_enemy_editor import open_battle_enemies
         self.action(graphics,"Battle enemy graphics…",lambda:open_battle_enemies(self))
 
@@ -725,7 +725,7 @@ class MainWindow(QMainWindow):
         finally:self._refreshing=False
         self.refresh_map();self.update_title();self.budget_timer.start()
         # Closed windows catch up when they are opened again.
-        for name,update in (("database_window","project_changed"),("metatile_window","refresh"),("pixel_window","refresh"),("battle_window","refresh")):
+        for name,update in (("database_window","project_changed"),("metatile_window","refresh"),("battle_window","refresh")):
             window=getattr(self,name,None)
             if window is not None and window.isVisible():getattr(window,update)()
 
@@ -1059,9 +1059,9 @@ class MainWindow(QMainWindow):
         self.stroke={}
         if changes and self.accept_changes(changes):self.stack.push(EditCommand(self,changes,"Move object" if next(iter(changes))[0]=="object" else f"Paint {len(changes)} cell(s)",applied=True))
 
-    def edit_color(self,row,column):
-        self.end_stroke();key=("palette",self._state.palette,row*8+column);old=self.project.get(key)
-        chosen=QColorDialog.getColor(QColor(*color_rgb(old)),self,"Edit shared palette color")
+    def edit_color(self,row,column,palette=None,parent=None):
+        self.end_stroke();key=("palette",self._state.palette if palette is None else palette,row*8+column);old=self.project.get(key)
+        chosen=QColorDialog.getColor(QColor(*color_rgb(old)),parent or self,"Change colour on every map with this palette")
         if not chosen.isValid():return
         channels=(chosen.red(),chosen.green(),chosen.blue())
         value=sum(round(channel*31/255)<<shift for channel,shift in zip(channels,(0,5,10)))
@@ -1118,7 +1118,7 @@ class MainWindow(QMainWindow):
         browser=getattr(self,'event_browser',None)
         if browser is not None and browser.inspector is not None:
             browser.inspector.close();browser.inspector.deleteLater()
-        for name in ('event_window','event_browser','event_inspector','metatile_window','pixel_window','battle_window','database_window','patch_dialog'):
+        for name in ('event_window','event_browser','event_inspector','metatile_window','battle_window','database_window','patch_dialog'):
             widget=getattr(self,name,None)
             if widget is not None:widget.close();widget.deleteLater();delattr(self,name)
         self.tool.setCurrentText('Pencil');self.selection.reset();self.selection.stamp=None
