@@ -1,43 +1,31 @@
 """Connection navigation panel."""
-from PySide6.QtWidgets import QWidget,QVBoxLayout,QLabel,QTableWidget,QTableWidgetItem,QAbstractItemView,QPushButton,QHBoxLayout,QSpinBox,QTabWidget,QScrollArea
+from PySide6.QtWidgets import QWidget,QVBoxLayout,QTableWidget,QTableWidgetItem,QAbstractItemView,QPushButton,QSpinBox
+from .panels import Note,Page,Technical,form,heading,hint,row,stacked
+from .ui_kit import set_margins,tidy_table
 from .rom import pc
 from .resources import changes
 
 class ConnectionPanel(QWidget):
     def __init__(self,window):
         super().__init__();self.window=window;self.entries=();self.area=None
-        outer=QVBoxLayout(self);self.tabs=QTabWidget();outer.addWidget(self.tabs)
-        browse=QWidget();self.tabs.addTab(browse,"Connections");box=QVBoxLayout(browse)
-        note=QLabel("Shared destination editing. Terrain properties select the action; coordinate records select its ID. Scripts and progression can redirect gameplay.")
-        note.setWordWrap(True);box.addWidget(note)
-        self.table=QTableWidget(0,4);self.table.setHorizontalHeaderLabels(["Source X,Y","Action / ID","Destination","Details"])
+        self.table=QTableWidget(0,2);self.table.setHorizontalHeaderLabels(["At","Leads to"])
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.horizontalHeader().setStretchLastSection(True);box.addWidget(self.table)
-        self.move_button=QPushButton("Move selected entrance on map");self.move_button.setCheckable(True);box.addWidget(self.move_button)
-        self.move_button.toggled.connect(self.arm_move)
-        self.move_note=QLabel("Drag an entrance marker to its new tile, or use Move and click. The doorway tile swaps with the target tile. Adjust the house artwork separately; check its return arrival too.");self.move_note.setWordWrap(True);box.addWidget(self.move_note)
-        self.move_feedback=QLabel();self.move_feedback.setWordWrap(True);box.addWidget(self.move_feedback)
-        self.table.itemSelectionChanged.connect(self.locate)
-        from .expanded_content_editor import new_entrance
-        self.new_button=QPushButton('Add entrance…');self.new_button.clicked.connect(lambda:new_entrance(self.window));box.addWidget(self.new_button)
-        self.destination_button=QPushButton("Change destination…");self.destination_button.clicked.connect(self.choose_destination);box.addWidget(self.destination_button)
-        self.table.cellDoubleClicked.connect(lambda *_:self.choose_destination())
-        button=QPushButton("Go to selected destination");button.clicked.connect(self.follow);box.addWidget(button)
-        inspect=QPushButton("Open full inspector…");inspect.clicked.connect(self.inspect);box.addWidget(inspect)
-        content=QWidget();scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(content)
-        self.tabs.addTab(scroll,"Edit selected connection");box=QVBoxLayout(content)
-        self.scope=QLabel("Select a transition to edit its shared destination.");self.scope.setWordWrap(True);box.addWidget(self.scope)
-        form=QHBoxLayout();self.fields={}
-        for name,maximum in (("Area",107),("X",63),("Y",63),("Facing",3)):
-            form.addWidget(QLabel(name));spin=QSpinBox();spin.setRange(0,maximum);self.fields[name]=spin;form.addWidget(spin)
-        self.apply=QPushButton("Apply shared destination");form.addWidget(self.apply);self.apply.clicked.connect(self.commit_destination);box.addLayout(form)
-        line=QHBoxLayout();self.source_fields={}
-        for name,maximum in (("Source X",63),("Source Y",63),("Destination ID",255)):
-            line.addWidget(QLabel(name));spin=QSpinBox();spin.setRange(0,maximum);self.source_fields[name]=spin;line.addWidget(spin)
-        self.source_apply=QPushButton("Apply source record");line.addWidget(self.source_apply);self.source_apply.clicked.connect(self.commit_source);box.addLayout(line)
-        self.incoming=QPushButton("Find references to selected destination");self.incoming.clicked.connect(self.find_references);box.addWidget(self.incoming)
-        box.addStretch();self.selected_key=None;self.update_form()
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection);tidy_table(self.table,stretch_col=1)
+        self.table.itemSelectionChanged.connect(self.locate);self.table.cellDoubleClicked.connect(lambda *_:self.choose_destination())
+        page=Page();box=page.box;self.title=heading();box.addWidget(self.title);self.scope=hint();box.addWidget(self.scope)
+        self.move_feedback=Note();box.addWidget(self.move_feedback)
+        self.technical=Technical();box.addWidget(self.technical);inner=self.technical.box;self.record=hint();inner.addWidget(self.record)
+        fields=form();inner.addLayout(fields);self.fields={};self.source_fields={}
+        for name,maximum in (("Area",107),("X",63),("Y",63),("Facing",3)):spin=QSpinBox();spin.setRange(0,maximum);self.fields[name]=spin
+        fields.addRow("Arrives in area",self.fields["Area"]);fields.addRow("At X, Y",row(self.fields["X"],self.fields["Y"]));fields.addRow("Facing",self.fields["Facing"])
+        self.fields["Facing"].setToolTip("0 up, 1 right, 2 down, 3 left")
+        self.apply=QPushButton("Apply destination");fields.addRow("",self.apply);self.apply.clicked.connect(self.commit_destination)
+        for name,maximum in (("Source X",63),("Source Y",63),("Destination ID",255)):spin=QSpinBox();spin.setRange(0,maximum);self.source_fields[name]=spin
+        fields.addRow("Entrance X, Y",row(self.source_fields["Source X"],self.source_fields["Source Y"]));fields.addRow("Destination",self.source_fields["Destination ID"])
+        self.source_apply=QPushButton("Apply entrance record");fields.addRow("",self.source_apply);self.source_apply.clicked.connect(self.commit_source)
+        self.incoming=QPushButton("Find other uses of this destination");self.incoming.clicked.connect(self.find_references);inner.addWidget(self.incoming)
+        inspect=QPushButton("Open the inspector…");inspect.clicked.connect(self.inspect);inner.addWidget(inspect)
+        self.selected_key=None;self.split=stacked(self.table,page,(380,420));set_margins(QVBoxLayout(self),0,0).addWidget(self.split)
 
     def update_entries(self,entries):
         if entries==self.entries and self.area==self.window.area_id:return
@@ -47,16 +35,20 @@ class ConnectionPanel(QWidget):
         row_before=self.table.currentRow()
         self.table.blockSignals(True);self.table.setRowCount(len(entries))
         for row,entry in enumerate(entries):
-            if entry.target:
-                area,x,y,facing=entry.target
-                target=f"${area:02X} {self.window.rom.areas[area].name} · ({x},{y})"
-            else:target="Runtime/script destination" if entry.action==3 else "Script-controlled destination" if entry.action==8 else "Unresolved"
-            detail=entry.label+((" · expanded coordinate" if entry.source>=0x200000 else f" · ROM ${entry.source:06X}") if entry.source is not None else "")
-            for col,text in enumerate((f"E{row:X} · {entry.x},{entry.y}",f"${entry.action:02X} / ${entry.value:02X}",target,detail)):
-                item=QTableWidgetItem(text);item.setToolTip(text);self.table.setItem(row,col,item)
-        self.table.resizeColumnsToContents();self.table.blockSignals(False)
+            target=self.where(entry)
+            for col,text in enumerate((f"{entry.x}, {entry.y}",target)):
+                item=QTableWidgetItem(text);item.setToolTip(f'E{row_name(row)} · '+text);self.table.setItem(row,col,item)
+        self.table.blockSignals(False)
         if 0<=row_before<len(entries):self.table.selectRow(row_before)
         self.update_form()
+
+    def where(self,entry):
+        """Where an entrance leads, in words."""
+        if entry.target:
+            from .map_setups import info
+            area,x,y,facing=entry.target;w=self.window;name=w.rom.areas[area].name
+            return f"{name}: {info(w.project,area)['name']}" if len(w.rom.shared_areas(w.rom.areas[area].layout_id))>1 else name
+        return "Decided by the game" if entry.action==3 else "Decided by an event" if entry.action==8 else "Unknown"
 
     def locate(self):
         self.update_form()
@@ -86,20 +78,38 @@ class ConnectionPanel(QWidget):
             return destination_id(entry.value-217)
         return pc(base)+entry.value*size if 0<=entry.value<count else None
 
+    def added_entrance(self):
+        from .expanded_content import entrance_index,coordinate_id
+        entry=self.entry();i=entrance_index(entry.source,coordinate_id(0)) if entry else None
+        return i if i in self.window.project.content['entrances'] else None
+
+    def delete_entrance(self):
+        i=self.added_entrance()
+        if i is None:return
+        from .expanded_content_editor import delete
+        from .removal import remove_entrance
+        if delete(self.window,lambda:remove_entrance(self.window.project,i),'Delete entrance'):self.table.clearSelection();self.table.setCurrentCell(-1,-1);self.update_form()
+
     def update_form(self):
         entry=self.entry();self.selected_key=self.destination_key(entry)
-        self.move_button.setEnabled(bool(entry and not entry.label.startswith("World node") and (entry.action==3 or entry.source in self.window.project.coordinate_offsets)))
-        valid=self.selected_key is not None
+        movable=bool(entry and not entry.label.startswith("World node") and (entry.action==3 or entry.source in self.window.project.coordinate_offsets))
+        self.move_button.setEnabled(movable);self.move_button.setToolTip('Click this, then the new tile. You can also drag the entrance on the map.\nThe door tile changes places with the tile that is there.' if movable else 'Overworld entrances move with their location. See Routes.' if entry and entry.label.startswith("World node") else 'Select an entrance first' if not entry else 'This entrance cannot be moved')
+        self.delete_button.setEnabled(self.added_entrance() is not None)
+        self.delete_button.setToolTip('Remove this added entrance and its door tile.' if self.delete_button.isEnabled() else 'Original entrances can be moved or sent somewhere else. Only added ones can be deleted.')
+        valid=self.selected_key is not None;self.follow_button.setEnabled(bool(entry and entry.target))
         self.apply.setEnabled(valid);self.incoming.setEnabled(valid);self.destination_button.setEnabled(valid)
-        self.destination_button.setToolTip("Choose a map and click the arrival square." if valid else "This entrance is controlled by a script or runtime return, not a direct destination.")
+        self.destination_button.setToolTip("Choose a map and click the arrival square." if valid else "The game or an event decides where this one leads." if entry else "Select an entrance first")
         for spin in self.fields.values():spin.setEnabled(valid)
         if valid:
             raw=self.window.project.fixed("destination",self.selected_key);area,y,x=raw[-3:]
             for name,value in (("Area",area),("X",x&63),("Y",y),("Facing",x>>6)):self.fields[name].setValue(value)
-            self.scope.setText((f"Expanded destination {entry.value:02X}. " if self.selected_key>=0x210000 else f"Shared destination at ROM ${self.selected_key:06X}. ")+"All exits using this record change together. Use Find references to list current-preview uses."+(" Long-form runtime byte is preserved." if len(raw)==4 else ""))
-        elif entry and entry.action==8 and entry.target:
-            self.scope.setText("Scripted entry: the destination shown follows the current preview flags. Script editing is not enabled; this is not a direct destination record.")
-        else:self.scope.setText("Runtime/script return; no static destination is editable.")
+            self.record.setText((f"Destination {entry.value:02X}, added" if self.selected_key>=0x210000 else f"Destination {entry.value:02X} at ${self.selected_key:06X} in the file")+(f"\nEntrance record at ${entry.source:06X}" if entry.source is not None and entry.source<0x200000 else "")+f"\n{entry.label}, action ${entry.action:02X}")
+        else:self.record.setText(f"{entry.label}, action ${entry.action:02X}, value ${entry.value:02X}" if entry else "")
+        if not entry:
+            self.title.setText("No entrance selected" if self.entries else "No entrances");self.scope.setText("Click one on the map or in the list." if self.entries else "This map has no doors or exits that can be seen now.")
+        else:
+            self.title.setText(self.where(entry))
+            self.scope.setText(f"From {entry.x}, {entry.y} on this map"+(f" to {entry.target[1]}, {entry.target[2]}." if entry.target else ".")+(" Other entrances can use the same destination, and then change too." if valid else " An event decides this. The place shown fits the story state you see now." if entry.action==8 and entry.target else ""))
         field_source=bool(entry and entry.source in self.window.project.coordinate_offsets and entry.action in self.window.connections.TABLES)
         world_source=bool(entry and entry.label.startswith("World node") and valid)
         self.source_apply.setEnabled(field_source or world_source)
@@ -115,15 +125,14 @@ class ConnectionPanel(QWidget):
         def apply(raw):
             if w.project is not project:w.error('The project changed. Reopen the destination picker.');return False
             updated=original[:-3]+raw
-            w.commit_changes(changes(project,'destination',key,updated),'Change entrance destination')
-            return True
-        dialog=DestinationDialog(w,original,apply,note='Choose a map setup and click the arrival square. This edits the destination record shared by every entrance that uses it. Use Find references in Edit selected connection to inspect those links. The return entrance is separate.')
+            return w.commit_changes(changes(project,'destination',key,updated),'Change entrance destination')
+        dialog=DestinationDialog(w,original,apply,note='Choose a map and click the tile where the player arrives. Every entrance that uses this destination changes too. The way back is a separate entrance.')
         self.destination_dialog=dialog;dialog.setModal(True);dialog.show()
 
     def arm_move(self,enabled):
         if enabled:
             self.window.tool.setCurrentText('Entrances')
-            self.window.statusBar().showMessage('Click the new entrance tile. Click Move again to cancel. The two terrain tiles will swap.')
+            self.window.statusBar().showMessage('Click the tile where the entrance should go. Click Move again to stop.')
 
     def move_to(self,x,y):
         entry=self.entry()
@@ -134,10 +143,10 @@ class ConnectionPanel(QWidget):
         except ValueError as error:
             w.error(str(error));return
         self.move_button.setChecked(False)
-        w.commit_changes(edits,'Move entrance and trigger tile')
+        if not w.commit_changes(edits,'Move entrance and trigger tile'):return
         for row,e in enumerate(self.entries):
             if (e.x,e.y)==(x,y):self.table.selectRow(row);break
-        w.statusBar().showMessage('Entrance moved; target terrain was swapped into the old position. Check Shared terrain uses and the return arrival from inside the house.')
+        w.statusBar().showMessage('Entrance moved. Check where the player arrives when coming back out.')
 
     def commit_destination(self):
         if self.selected_key is None:return
@@ -161,7 +170,7 @@ class ConnectionPanel(QWidget):
         if x>=attrs.width or y>=attrs.height:w.error("Source coordinates exceed this map");return
         # The engine chooses the first matching coordinate, so reject ambiguity.
         if any(e.source!=entry.source and (e.x,e.y)==(x,y) for e in self.entries):w.error("Another transition already uses these coordinates");return
-        w.commit_changes(changes(w.project,"coordinate",entry.source,bytes((x,y,value))),"Edit shared exit coordinate record")
+        if not w.commit_changes(changes(w.project,"coordinate",entry.source,bytes((x,y,value))),"Edit shared exit coordinate record"):return
         w.statusBar().showMessage("Coordinate record updated. Source terrain must carry the intended trigger property; shared coordinate uses also change.")
 
     def find_references(self):
@@ -171,19 +180,21 @@ class ConnectionPanel(QWidget):
             _,props,state=w.renderer.metatiles(w.project,area.id)
             for entry in w.connections.for_area(area.id,state,props):
                 if self.destination_key(entry)==self.selected_key:found.append(f"${area.id:02X} ({entry.x},{entry.y})")
-        self.scope.setText(f"ROM ${self.selected_key:06X} · Current-preview references: "+(", ".join(found) or "none")+". Other story states/scripts can add references.")
+        self.record.setText("Entrances that lead here now: "+(", ".join(found) or "none")+".\nOther story states and events can add more.")
 
     def follow(self):
         row=self.table.currentRow()
         if not 0<=row<len(self.entries):return
         entry=self.entries[row]
         if entry.target is None:
-            self.window.statusBar().showMessage("This destination needs runtime/script context; no destination has been guessed.");return
+            self.window.statusBar().showMessage("The game decides where this one leads.");return
         area,x,y,facing=entry.target;w=self.window
         w.select_area(area);w.arrival=(area,x,y)
         w.canvas.centerOn(x*16+8,y*16+8);w.refresh_map()
-        w.statusBar().showMessage(f"Arrival at area ${area:02X}, ({x},{y}), facing {facing}. Preview flags are unchanged.")
+        w.statusBar().showMessage(f"The green circle is where the player arrives: {x}, {y}.")
 
+
+def row_name(row):return f"{row:X}"
 
 def entrance_move_changes(w,entry,x,y):
     """Atomic base-terrain swap plus coordinate lookup move; never changes destinations."""
@@ -191,6 +202,8 @@ def entrance_move_changes(w,entry,x,y):
     if area.layout_id==0:raise ValueError('Move overworld nodes with the Routes editor.')
     if not (0<=x<attrs.width and 0<=y<attrs.height):raise ValueError('New entrance is outside this map.')
     if (x,y)==(entry.x,entry.y):return {}
+    from .connections import NO_DOOR
+    if entry.label==NO_DOOR:raise ValueError('This entrance has no door tile any more. Paint one here first, or delete the entrance.')
     target=w.target.currentData()
     if not isinstance(target,(tuple,list)) or tuple(target)!=('layout',w.project.layout_id(w.area_id)):raise ValueError('Choose Base terrain before moving an entrance.')
     points=((entry.x,entry.y),(x,y))

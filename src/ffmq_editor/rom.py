@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 import hashlib
 
-BASE_SHA256 = "6151389f33ce2e53db3cd99592440c0020f5f4668f581ce3bd615bc92077f255"
+from .versions import release_of
+
 LAYOUT_NAMES = (
     "Overworld", "Unknown layout 01", "Foresta", "Aquaria", "Windia", "Fireburg",
     "Hill of Destiny", "Level / Alive Forest", "Wintry Cave", "Mine exterior",
@@ -204,8 +205,11 @@ class Rom:
         self.path = Path(path).resolve()
         self.data = self.path.read_bytes()
         self.sha256 = hashlib.sha256(self.data).hexdigest()
-        if self.sha256 != BASE_SHA256:
-            raise FormatError("Unsupported base ROM. Select the original unheadered ROM used by this project.")
+        self.release = release_of(self.sha256)
+        if self.release is None:
+            if len(self.data)%0x8000 == 512 and release_of(hashlib.sha256(self.data[512:]).hexdigest()):
+                raise FormatError("This is the right ROM with a 512-byte copier header in front. Select a copy without the header.")
+            raise FormatError("Unsupported base ROM. Select an original unheadered USA 1.0 or USA 1.1 (Rev 1) ROM.")
         self.layouts = tuple(decode_map(self.data, pc(int.from_bytes(read(self.data, pc(0x0B8735)+i*3, 3), "little"))) for i in range(44))
         attrs = []
         for i in range(44):
@@ -251,6 +255,22 @@ class Rom:
         self.changes = tuple(changes)
         self.area_actions = tuple(self._actions(i) for i in range(108))
         self.initial_flags = frozenset(i for i in range(256) if self.data[0x653A4+i//8] & (0x80 >> (i&7)))
+
+    def at(self, address):
+        """Where this ROM has what USA 1.0 has at a CPU address."""
+        return self.release.at(address)
+
+    def find(self, address):
+        """The same as a file offset."""
+        return pc(self.release.at(address))
+
+    def code(self, address, original):
+        """The bytes this version has for original USA 1.0 bytes."""
+        return self.release.code(address, original)
+
+    def has(self, address, original):
+        expected = self.code(address, original); start = self.find(address)
+        return self.data[start:start+len(expected)] == expected
 
     def _actions(self, area_id):
         table_id = self.data[pc(0x06BE77)+area_id]

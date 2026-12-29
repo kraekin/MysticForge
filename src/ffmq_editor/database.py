@@ -1,4 +1,4 @@
-"""Verified fixed database spans and lossless field edits for USA v1.0."""
+"""Verified fixed database spans and lossless field edits, the same in both versions."""
 from dataclasses import dataclass
 from .rom import pc,FormatError
 from .events import text_fragment
@@ -14,6 +14,9 @@ WEAPONS=('Steel Sword','Knight Sword','Excalibur','Axe','Battle Axe',"Giant’s 
 ARMORS=('Steel Helm','Moon Helm','Apollo Helm','Steel Armor','Noble Armor',"Gaia’s Armor",'Replica Armor','Mystic Robes','Flame Armor','Black Robe','Steel Shield','Venus Shield','Aegis Shield','Ether Shield','Charm','Magic Ring','Cupid Locket')
 STATUS=('Silence','Blind','Poison','Confusion','Sleep','Paralysis','Stone','Doom')
 ELEMENTS=('Projectile','Bomb','Axe','Zombie','Air','Fire','Water','Earth')
+# IDs from 169 up have no record in the attack table: they are the multi-hit and
+# scripted monster actions. The original monsters use every one of $A9-$DA.
+ACTION_COUNT=0xdb
 SPELLS=('Exit','Cure','Heal','Life','Quake','Blizzard','Fire','Aero','Thunder','White','Meteor','Flare')
 
 
@@ -68,7 +71,7 @@ def fields(category,index):
         f.append(Field('Undead','monster_stat',13,mask=4,choices=((0,'No'),(1,'Yes')),group='Target properties'))
         f.append(Field('Other target flags (raw)','monster_stat',13,readonly=True,group='Technical data'))
         f.append(Field('Attack pattern','monster_attacks',0,mask=15,choices=tuple((i,f'Pattern {i}') for i in range(16)),group='Attack slots'))
-        f += [Field(f'Attack slot {i}','monster_attacks',i,choices=tuple((v,f'Action ${v:02X}') for v in range(169))+((255,'None / unused'),),group='Attack slots') for i in range(1,7)]
+        f += [Field(f'Attack slot {i}','monster_attacks',i,choices=tuple((v,f'Action ${v:02X}') for v in range(ACTION_COUNT))+((255,'None / unused'),),group='Attack slots') for i in range(1,7)]
         f += [Field(label,'monster_attacks',i,readonly=True,group='Technical data') for i,label in ((0,'Pattern / extra flags (raw)'),(7,'Conditional Heal action (raw)'),(8,'Conditional Cure action (raw)'))]
     elif category=='Attacks & spells':
         if index<156:f.append(Field('Name','attack_name',0,12,text=True))
@@ -103,6 +106,17 @@ def title(project,category,index):
     if category=='Character templates':return name(project.fixed('character',index)[:8])+f' · template {index}'
     return f'Battlefield {index+1}'
 
+def action_title(project,action):
+    if action<169:return title(project,'Attacks & spells',action)
+    rom=project.base_rom;users=getattr(rom,'_special_action_users',None)
+    if users is None:
+        users=rom._special_action_users={}
+        for monster in range(83):
+            for v in dict.fromkeys(project.original(('monster_attacks',monster,i)) for i in range(1,7)):users.setdefault(v,[]).append(monster)
+    names=[title(project,'Monsters',m) if m<81 else 'Dark King' for m in users.get(action,())]
+    names=list(dict.fromkeys(names))
+    return 'Special action'+(' of '+', '.join(names[:3])+(f' and {len(names)-3} more' if len(names)>3 else '') if names else '')
+
 def proposed_changes(project,index,original,updates):
     result=dict(original)
     for field,value in updates:
@@ -124,5 +138,5 @@ def validate_record(project,kind,index,raw):
         raise FormatError('Unknown effect handlers can be preserved but cannot be newly assigned')
     if kind=='monster_attacks':
         for i,value in enumerate(raw[1:7],1):
-            if value>168 and value!=255 and value!=project.original((kind,index,i)):
+            if value>=ACTION_COUNT and value!=255 and value!=project.original((kind,index,i)):
                 raise FormatError('Unknown attack IDs can be preserved but cannot be newly assigned')

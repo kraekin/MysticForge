@@ -13,9 +13,8 @@
 
 ## Compatibility
 
-* **Target ROM:** USA 1.0 release.
-* **Life Spell Bug:** Includes an optional built-in patch/fix for the v1.0 Life spell targeting bug.
-* **Future Plans:** I will look into adding v1.1 support later on.
+* **Target ROM:** USA 1.0 or USA 1.1 (Rev 1), unheadered. A project works with the version it was made with.
+* **Life Spell Bug:** Includes an optional built-in patch/fix for the Life spell targeting bug, which is in both versions.
 
 ---
 
@@ -35,7 +34,7 @@
 ## Current Status & Known Issues
 
 * **Known Issue:** Editor can be a bit sluggish, I am working through to improve performance, some stuff has been improved, but start up can be a bit slow sometimes. 
-* **Scripting/Events:** Event and script editing is partially implemented; basic editing works, but advanced actions are still in progress.
+* **Scripting/Events:** Everything people say and every scene can be edited step by step in the Events window (Ctrl+E, or double-click a person with the Objects tool). Changed events need the 1 MiB ROM size. A few effects of the game are listed by number because it is not known what they do.
 * **Testing:** I've tested everything I could, but I haven't completed a full playthrough to verify every edge case. Expect bugs or potential game-breaking issues.
 * **UI/Labels:** Some labels, menus, or terms might be named oddly. I plan on doing a pass soon to clean up the wording and interface.
 

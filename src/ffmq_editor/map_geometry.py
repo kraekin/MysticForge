@@ -75,6 +75,8 @@ def resize(p,area,width,height,fill):
  if area in p.newmaps:
   from .expanded_content import destination_id
   c=p.newmaps[area];raw=p.fixed('destination',destination_id(c['entry']));c.update(x=raw[2]&63,y=raw[1],facing=raw[2]>>6)
+  # The record now holds the arrival itself; edits repeating it are redundant.
+  for i in range(3):p.edits.pop(('destination',destination_id(c['entry']),i),None)
  from .new_maps import sync_catalog
  sync_catalog(p)
 

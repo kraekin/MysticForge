@@ -14,17 +14,17 @@ def open_resize(w):
  area=w.area_id;p=w.project;attr=p.rom.attributes[p.rom.areas[area].attributes_id]
  d=QDialog(w);d.setWindowTitle('Resize map');d.resize(690,650);box=QVBoxLayout(d)
  title=QLabel(f'{p.rom.areas[area].name} · currently {attr.width} × {attr.height} tiles');box.addWidget(title)
- note=QLabel('Existing terrain stays at the top-left. Objects and entrances keep their coordinates. Resizing makes terrain independent when needed; setups sharing the exact same area record cannot be resized independently yet. Original maps can grow, or shrink back to their original size. Smaller crops are available for new maps.');note.setWordWrap(True);box.addWidget(note)
+ note=QLabel('The map grows or shrinks at the right and the bottom. Objects and entrances stay where they are. Maps of the game cannot become smaller than they were.');note.setWordWrap(True);box.addWidget(note)
  form=QFormLayout();box.addLayout(form);width=QComboBox();height=QComboBox();floor=QComboBox();floor.setMaxVisibleItems(12)
  for value in SIZES:width.addItem(str(value),value);height.addItem(str(value),value)
- width.setCurrentIndex(width.findData(attr.width));height.setCurrentIndex(height.findData(attr.height));form.addRow('Width (tiles)',width);form.addRow('Height (tiles)',height);form.addRow('Fill added space with',floor)
+ width.setCurrentIndex(width.findData(attr.width));height.setCurrentIndex(height.findData(attr.height));form.addRow('Width',width);form.addRow('Height',height);form.addRow('Fill new space with',floor)
  for n,icon,tip,transparent in floor_choices(w.renderer,p,area):
   floor.addItem(icon,f'Tile ${n:02X}'+(' · background shows through' if transparent else ''),n);floor.setItemData(floor.count()-1,tip,Qt.ItemDataRole.ToolTipRole)
  preview=QLabel();preview.setAlignment(Qt.AlignmentFlag.AlignCenter);preview.setMinimumHeight(260);box.addWidget(preview,1)
  status=QLabel();status.setWordWrap(True);box.addWidget(status)
  if area<108:
-  warning=QLabel('Original events can contain hard-coded map coordinates or terrain addresses. Coordinates are preserved, but resized original maps still need in-game testing.');warning.setWordWrap(True);box.addWidget(warning)
- apply=QPushButton('Apply map size');box.addWidget(apply)
+  warning=QLabel('Events of the game may still expect the old size. Test the map in the game.');warning.setWordWrap(True);box.addWidget(warning)
+ apply=QPushButton('Apply map size');apply.setDefault(True);box.addWidget(apply)
  rgba,atlas,props,state=w.renderer.area(p,area,set(),sprites=False);original=QPixmap.fromImage(qimage(rgba));tiles,_=thumbnails(w.renderer,p,area,atlas,state)
  def refresh():
   x,y=width.currentData(),height.currentData();problems=blockers(p,area,x,y)

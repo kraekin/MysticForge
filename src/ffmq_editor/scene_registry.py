@@ -1,10 +1,10 @@
-"""Named scenes checked against v1.0 event pointers, dialogue and terrain triggers.
+"""Named scenes checked against event pointers, dialogue and terrain triggers.
 
 Area choices are preview contexts, not claims about runtime actor-slot identities.
 World $02/$03/$04/$0A are triggered by terrain actions on the listed layouts;
 $08 enters Aquaria via destination-B entries 8 (frozen) and 9 (thawed).
 """
-from dataclasses import dataclass
+from dataclasses import dataclass,replace
 from .events import npc_entry, world_entry, opening_entry
 
 @dataclass(frozen=True)
@@ -35,7 +35,7 @@ SCENES = (
 
 def available(rom):
  """Do not attach a vanilla scene name to an unrecognized/repointed entry."""
- return tuple(s for s in SCENES if
+ return tuple(s for s in (replace(s,entry=rom.at(s.entry)) for s in SCENES) if
               (opening_entry(rom) if s.table=='opening' else
                npc_entry(rom,s.index) if s.table=='npc' else
                world_entry(rom,s.index)) == s.entry)

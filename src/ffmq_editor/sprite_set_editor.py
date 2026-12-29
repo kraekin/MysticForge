@@ -3,6 +3,7 @@ import numpy as np
 from PySide6.QtCore import QSize,Qt
 from PySide6.QtGui import QIcon,QPixmap,QPainter
 from PySide6.QtWidgets import QDialog,QVBoxLayout,QLabel,QComboBox,QListWidget,QListWidgetItem,QPushButton,QTabWidget,QWidget,QLineEdit
+from .ui_kit import mark
 from .sprites import Sprites
 from .sprite_sets import choose,import_sprite,appearance,interaction,descriptor,unpack
 from .expanded_content_editor import commit
@@ -36,7 +37,7 @@ def open_interactions(editor):
     w=editor.window;index=editor.selected;area=w.area_id
     if index<0:return
     d=QDialog(w);d.setWindowTitle('Choose interaction');d.resize(650,600);box=QVBoxLayout(d)
-    note=QLabel('Choose an existing interaction. This changes the event, encounter or reward reference without changing the sprite, movement, visibility or position. References remain shared with their source objects.');note.setWordWrap(True);box.addWidget(note)
+    note=QLabel('The object will do what the chosen one does. Its look, movement and place stay the same.');note.setWordWrap(True);box.addWidget(note)
     search=QLineEdit();search.setPlaceholderText('Find map, event, encounter or reward…');box.addWidget(search);items=QListWidget();box.addWidget(items,1);rows=[];seen=set()
     for a,i,o in templates(w.project.base_rom):
         key=((o[5]>>3)&3,o[1])
@@ -44,7 +45,7 @@ def open_interactions(editor):
         seen.add(key);kind=('Event','Encounter','Reward','Special')[key[0]];items.addItem(f'{kind} ${key[1]:02X} · {a.name}, object ${i:02X}');rows.append(o)
     def filter_rows(text):
         for i in range(items.count()):items.item(i).setHidden(text.casefold() not in items.item(i).text().casefold())
-    search.textChanged.connect(filter_rows);button=QPushButton('Use selected interaction');box.addWidget(button)
+    search.textChanged.connect(filter_rows);button=QPushButton('Use selected interaction');mark(button,primary=True);box.addWidget(button)
     def apply():
         i=items.currentRow()
         if i<0 or items.item(i).isHidden():return
@@ -59,7 +60,7 @@ def open_sprites(w):
     area=w.area_id
     if w.rom.areas[area].layout_id==0:w.error('Overworld landmarks use Artwork. Choose a field map.');return
     d=QDialog(w);d.setWindowTitle(f'Map sprites · {w.rom.areas[area].name}');d.resize(820,700);root=QVBoxLayout(d)
-    note=QLabel('Changes apply only to this map configuration. Terrain and interactions stay intact. Replacing a complete set can change existing objects’ appearance; review the comparison before applying.');note.setWordWrap(True);root.addWidget(note)
+    note=QLabel('Which characters and things can stand on this map. Only this setup of the map changes.');note.setWordWrap(True);root.addWidget(note)
     tabs=QTabWidget();root.addWidget(tabs,1);whole=QWidget();box=QVBoxLayout(whole);tabs.addTab(whole,'Choose sprite set')
     sets=QComboBox();seen=set()
     for a in w.project.base_rom.areas:
@@ -92,7 +93,7 @@ def open_sprites(w):
     rows=list(templates(w.project.base_rom));renderer=Sprites(w.project.base_rom)
     for a,i,o in rows:
         kind=('NPC/event','Encounter','Chest/reward','Special')[(o[5]>>3)&3];item=QListWidgetItem(icon(picture(renderer,a.id,o,w.project.flags)),f'{kind} ${i:02X}\n{a.name}');item.setToolTip(f'{a.name}, object ${i:02X}. Imports appearance and makes its original interaction available as a preset.');gallery.addItem(item)
-    feedback=QLabel('Choose a sprite to add to the placement palette. The allocator checks all existing objects and imported presets. Incompatible shared monster/boss sheets or exhausted slots produce an explanation.');feedback.setWordWrap(True);box.addWidget(feedback)
+    feedback=QLabel('Choose a sprite to add to this map. It then appears under Objects, Place. Large monsters do not fit beside everything else.');feedback.setWordWrap(True);box.addWidget(feedback)
     def filtering(text):
         for i in range(gallery.count()):gallery.item(i).setHidden(text.casefold() not in gallery.item(i).text().casefold())
     search.textChanged.connect(filtering)
@@ -107,7 +108,7 @@ def open_sprites(w):
             p.list.setCurrentRow(next((j for j,(r,_) in enumerate(p.presets) if r==bytes(raw)),0));d.accept()
     add.clicked.connect(add_sprite)
     imported=QWidget();box=QVBoxLayout(imported);tabs.addTab(imported,'Imported presets')
-    note=QLabel('Imported presets reserve graphics and colors for future placement. Removing a preset releases that reservation; objects already placed remain intact and continue protecting their graphics.');note.setWordWrap(True);box.addWidget(note)
+    note=QLabel('Sprites that you added. Removing one makes room again. Objects that already use it stay as they are.');note.setWordWrap(True);box.addWidget(note)
     saved=QListWidget();box.addWidget(saved,1)
     for i,o in enumerate(w.project.sprite_sets.get(area,{}).get('presets',[])):
         saved.addItem(QListWidgetItem(icon(picture(w.renderer.sprites,area,o,w.project.flags)),w.project.sprite_sets[area]['labels'][i]+f' · local sprite ${o[6]&127:02X}'))

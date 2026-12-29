@@ -1,4 +1,5 @@
 """Standalone, read-only snapshots of selected objects and connections."""
+from .ui_kit import mark
 from .event_flags import flag_label
 from .event_editing import view_rom
 from PySide6.QtWidgets import QDialog,QVBoxLayout,QLabel,QTabWidget,QPlainTextEdit,QTreeWidget,QTreeWidgetItem,QPushButton,QHBoxLayout,QTextBrowser
@@ -13,29 +14,29 @@ from .object_behavior import object_behavior
 class EventInspector(QDialog):
     def __init__(self,window,title,overview,entry=None,behavior=None,extent=None):
         super().__init__(window);self.window=window;self.setWindowTitle(title+" — Inspector (read-only)");self.resize(1050,740)
-        box=QVBoxLayout(self);label=QLabel(title);label.setStyleSheet("font-size:20px;font-weight:bold");box.addWidget(label)
-        note=QLabel("Read-only snapshot of the current project. Both branch paths are shown; gameplay, dialogue and timing are not executed. Reopen to refresh after edits.");note.setWordWrap(True);box.addWidget(note)
+        box=QVBoxLayout(self);label=QLabel(title);mark(label,role='heading');box.addWidget(label)
+        note=QLabel("This shows the project as it is now. Nothing is run, and nothing can be changed here.");note.setWordWrap(True);box.addWidget(note)
         self.tabs=QTabWidget();box.addWidget(self.tabs)
-        self.overview=QPlainTextEdit();self.overview.setReadOnly(True);self.overview.setPlainText(overview);self.tabs.addTab(self.overview,"Details & references")
+        self.overview=QPlainTextEdit();self.overview.setReadOnly(True);self.overview.setPlainText(overview);self.tabs.addTab(self.overview,"Details")
         self.flow=QTreeWidget();self.flow.setHeaderLabels(["CPU address","Action / control flow","Bytes"]);self.flow.setColumnWidth(0,115);self.flow.setColumnWidth(1,620);self.tabs.addTab(self.flow,"Event flow")
-        self.raw=QPlainTextEdit();self.raw.setReadOnly(True);self.tabs.addTab(self.raw,"Raw current-event bytes")
+        self.raw=QPlainTextEdit();self.raw.setReadOnly(True);self.tabs.addTab(self.raw,"Bytes")
         if behavior is not None:
             self.behavior=QTextBrowser();self.behavior.setOpenExternalLinks(False)
             profile,uses=behavior
             if profile is None:
-                self.behavior.setPlainText('This object has no verified profile in the 87-record v1.0 table. No movement program is inferred from the following ROM data.')
+                self.behavior.setPlainText('This object has no verified profile in the 87-record table. No movement program is inferred from the following ROM data.')
             else:
-                fields=''.join(f'<tr><td style="padding:8px;color:#9acddd">{escape(k)}</td><td style="padding:8px">{escape(v)}</td></tr>' for k,v in profile.fields())
+                fields=''.join(f'<tr><td style="padding:8px;color:#9a9ca3">{escape(k)}</td><td style="padding:8px">{escape(v)}</td></tr>' for k,v in profile.fields())
                 self.behavior.setHtml(f'<h2>{escape(profile.summary)}</h2><p>Object behavior profile ${profile.index:02X}</p>'
                     '<p>This profile controls the object’s initial movement and animation. Cutscenes can override it through the commands in <b>Event flow</b>.</p>'
                     f'<table cellspacing="0">{fields}</table>'
                     '<h3>How movement works</h3><p>Wandering objects periodically try a random direction. Map bounds, terrain and occupied positions can prevent a step. Stationary objects can still move when an event commands them to.</p>'
                     '<p>These are startup settings, not a simulation of the current game. Event commands refer to runtime slots, which are not necessarily the same as the object numbers in the map list.</p>'
                     f'<h3>Shared profile</h3><p>{escape(uses)}</p>'
-                    '<h3>Technical source</h3><p>Local v1.0 loader $01A76C; initial state $01A987; wandering $01AD00; movement $01AC1E; animation $01ADD5. The profile is two packed bytes, not an event bytecode program.</p>')
-            self.tabs.addTab(self.behavior,'Movement & behavior')
+                    '<h3>Technical source</h3><p>'+'; '.join(f'{part} ${window.project.base_rom.at(at):06X}' for part,at in (('Local loader',0x01A76C),('initial state',0x01A987),('wandering',0x01AD00),('movement',0x01AC1E),('animation',0x01ADD5)))+'. The profile is two packed bytes, not an event bytecode program.</p>')
+            self.tabs.addTab(self.behavior,'Movement')
         if entry is None:
-            self.flow.addTopLevelItem(QTreeWidgetItem(["","No verified event entry for this selection. See Details & references.",""]))
+            self.flow.addTopLevelItem(QTreeWidgetItem(["","No verified event entry for this selection. See Details.",""]))
             self.raw.setPlainText("No event address was inferred from an unrelated interaction ID.")
         else:
             rows=decode(view_rom(window),entry,extent=extent);partial=any(not r.complete for r in rows)
@@ -126,12 +127,12 @@ def open_object(window,index):
             lines.append(f"Variant {i+1}, formation ${fid:02X}: "+' + '.join(names))
         lines.append("Battle interaction is native engine dispatch; an encounter ID is not a script ID.")
     elif kind==0:
-        # Exact local interaction caller and table operand, not the upstream
-        # v1.1 table at $03D5E5.
-        if read(view_rom(window).data,pc(0x01E0F5),11)==bytes.fromhex('ade6198d200022599b00ab') and read(view_rom(window).data,pc(0x009B96),4)==bytes.fromhex('bf36d603'):
-            entry=npc_entry(view_rom(window),obj[1])
+        # Exact local interaction caller and table operand.
+        rom=p.base_rom
+        if rom.has(0x01E0F5,'ade6198d200022599b00ab') and rom.has(0x009B96,'bf36d603'):
+            entry=npc_entry(view_rom(window),obj[1],window.area_id)
             if entry is None:lines.append('This reference is outside the verified 124-entry NPC table; no script address is inferred.')
-            lines.append(f"\nInteraction event/text reference ${obj[1]:02X}; local pointer table $03D636. See Movement & behavior for the separate native profile.")
+            lines.append(f"\nInteraction event/text reference ${obj[1]:02X}; local pointer table ${rom.at(0x03D636):06X}. See Movement & behavior for the separate native profile.")
     else:lines.append("\nThis interaction class is not yet traced by the inspector; no address is guessed.")
     profile=object_behavior(view_rom(window),obj)
     uses=[]

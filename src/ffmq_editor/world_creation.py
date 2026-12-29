@@ -9,11 +9,11 @@ def open_new_location(w,source,direction):
   from .expansion_editor import show_expansion
   show_expansion(w);return
  d=QDialog(w);d.setWindowTitle('Add overworld location');d.resize(610,440);box=QVBoxLayout(d)
- note=QLabel('Add a spot along an unused direction, with a matching return route. Choose an existing location or a newly created map as the destination. Both directions use the required flag. Use the Artwork toolbar button to place the landmark sprite pieces. Ship routes and scripted entries are not created here.');note.setWordWrap(True);box.addWidget(note)
+ note=QLabel('This adds a location to the overworld, with a path there and back. Place its picture afterwards, in Artwork.');note.setWordWrap(True);box.addWidget(note)
  form=QFormLayout();box.addLayout(form);start=QComboBox()
  for n in nodes(w.project):start.addItem(f'{node_label(w.project,n)} · {position(w.project,n)}',n)
  start.setCurrentIndex(start.findData(source));form.addRow('Connect from',start)
- way=QComboBox();way.addItems(DIRECTIONS);way.setCurrentIndex(direction);form.addRow('Unused direction',way)
+ way=QComboBox();way.addItems(DIRECTIONS);way.setCurrentIndex(direction);form.addRow('Direction',way)
  distance=QSpinBox();distance.setRange(1,31);distance.setValue(2);form.addRow('Distance in tiles',distance)
  entry=QComboBox()
  for n in range(22,56):
@@ -23,10 +23,10 @@ def open_new_location(w,source,direction):
   if target:entry.addItem(f'{w.rom.areas[target[0]].name} · node ${n:02X}',n)
  for n in sorted(w.project.newmaps):entry.addItem(f'{w.rom.areas[n].name} · NEW area ${n:02X}',n)
  entry.setCurrentIndex(max(0,entry.findData(23)));form.addRow('Destination',entry)
- flag=QSpinBox();flag.setRange(1,255);flag.setDisplayIntegerBase(16);flag.setPrefix('$');flag.setValue(6);form.addRow('Required story flag',flag)
- name=QLineEdit();name.setMaxLength(16);name.setPlaceholderText('Optional: name displayed in the game');form.addRow('In-game name',name)
- hint=QLabel('Leave the name empty to reuse the destination’s original name. You can rename it later in Routes. Default $06 is set initially and may change with progression. Choose the flag that should unlock this path. The destination’s exit must return to the overworld without forcing a different node.');hint.setWordWrap(True);box.addWidget(hint)
- create=QPushButton('Create spot and two-way route');box.addWidget(create)
+ flag=QSpinBox();flag.setRange(1,255);flag.setDisplayIntegerBase(16);flag.setPrefix('$');flag.setValue(6);form.addRow('Opens with',flag)
+ name=QLineEdit();name.setMaxLength(16);name.setPlaceholderText('Optional');form.addRow('Name in the game',name)
+ hint=QLabel('Without a name it uses the name of the destination. Flag $06 is on from the start of the game, so the path is open at once. The exit of the destination map has to lead back to the overworld.');hint.setWordWrap(True);box.addWidget(hint)
+ box.addStretch(1);create=QPushButton('Add location');create.setDefault(True);box.addWidget(create)
  def apply():
   def operation():
    add_node(w.project,start.currentData(),way.currentIndex(),distance.value(),23 if entry.currentData() in w.project.newmaps else entry.currentData(),entry.currentData(),flag.value())

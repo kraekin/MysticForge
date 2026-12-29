@@ -3,10 +3,11 @@
     Some stuff is still read only or not here yet, but the goal is to be able to edit everything in the game database.
 
 """
+from .ui_kit import mark
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,QListWidget,QComboBox,QPushButton,QScrollArea,QFormLayout,QSpinBox,QGroupBox,QSplitter,QMessageBox)
-from .database import CATEGORIES,fields,title,proposed_changes
+from .database import CATEGORIES,ACTION_COUNT,fields,title,action_title,proposed_changes
 
 class GameDatabaseWindow(QMainWindow):
     def __init__(self,main_window):
@@ -60,7 +61,7 @@ class GameDatabaseWindow(QMainWindow):
         self.loading=True;self.controls=[];self.current_index=index;self.snapshot_project=self.project
         fs=fields(self.current_category,index);self.original={f.kind:self.project.fixed(f.kind,index) for f in fs}
         root=QWidget();box=QVBoxLayout(root);groups={}
-        heading=QLabel(title(self.project,self.current_category,index));heading.setObjectName('heading');box.addWidget(heading)
+        heading=QLabel(title(self.project,self.current_category,index));mark(heading,role='heading');box.addWidget(heading)
         for field in fs:
             if field.group not in groups:
                 group=QGroupBox(field.group);outer=QVBoxLayout(group);body=QWidget();form=QFormLayout(body);outer.addWidget(body);form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow);groups[field.group]=form;box.addWidget(group)
@@ -72,7 +73,7 @@ class GameDatabaseWindow(QMainWindow):
             elif field.choices:
                 widget=QComboBox()
                 for v,label in field.choices:
-                    if field.kind=='monster_attacks' and 1<=field.offset<=6 and v<169:label=f'${v:02X} · {title(self.project,"Attacks & spells",v)}'
+                    if field.kind=='monster_attacks' and 1<=field.offset<=6 and v<ACTION_COUNT:label=f'${v:02X} · {action_title(self.project,v)}'
                     widget.addItem(label,v)
                 idx=widget.findData(value)
                 if idx<0:widget.addItem(f'Unknown ${value:X} — preserved',value);idx=widget.count()-1
@@ -102,7 +103,8 @@ class GameDatabaseWindow(QMainWindow):
         message='Edits apply to this project and exported ROM copies. Unknown fields are read-only; unedited bytes are preserved.'
         if self.current_category=='Character templates':message+=' These are initialization templates, not current characters or save data; the engine may recalculate effective stats.'
         if self.current_category=='Battlefield rewards':message+=' Amounts are stored units, not a promised displayed payout. Item payloads use item IDs $00–$3F.'
-        if self.current_category=='Monsters' and index>=79:message+=' This extra statistics slot has no separate name. Dark King phase scripts may override its stored attack list.'
+        if self.current_category=='Monsters' and index>=81:message+=' This extra statistics slot has no separate name.'
+        if self.current_category=='Monsters' and index>=80:message+=' Dark King phase scripts may override its stored attack list.'
         self.notice.setText(message);self.feedback.setText('No unapplied changes');self.apply_button.setEnabled(False);self.loading=False
     def mark_dirty(self,*_):
         if self.loading:return
@@ -120,7 +122,7 @@ class GameDatabaseWindow(QMainWindow):
                     if k==kind:raw[i]=value
                 validate_record(self.project,kind,self.current_index,bytes(raw))
             self.loading=True
-            self.main_window.commit_changes(diff,f'Edit {self.current_category}: {title(self.project,self.current_category,self.current_index)}')
+            if not self.main_window.commit_changes(diff,f'Edit {self.current_category}: {title(self.project,self.current_category,self.current_index)}'):return False
             self.load_record(self.current_index);self.refresh_names();self.feedback.setText(f'Applied {len(diff)} byte change(s)' if diff else 'No changes to apply');return True
         except ValueError as error:self.feedback.setText(str(error));return False
         finally:self.loading=False

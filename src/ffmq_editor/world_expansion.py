@@ -94,9 +94,9 @@ def writes(p):
   if p.rom.data[operand-5:operand+3]!=bytes.fromhex('054d100543d0be0c'):raise FormatError('Overworld name lookup guard failed')
   result.extend([(at,bytes(table),'overworld spot names'),(operand,cpu_address(at).to_bytes(3,'little'),'overworld name table operand')])
  for address,original,target in PATCHES:
-  old=b'\xbf'+original.to_bytes(3,'little');at=pc(address)
+  old=b'\xbf'+original.to_bytes(3,'little');at=p.rom.find(address)
   hits=[i for i in range(len(p.rom.data)) if p.rom.data.startswith(old,i)]
-  expected=[pc(a) for a,o,t in PATCHES if o==original]
+  expected=[p.rom.find(a) for a,o,t in PATCHES if o==original]
   if hits!=sorted(expected):raise FormatError('Unexpected overworld table consumer')
   if p.rom.data[at:at+4]!=old:raise FormatError('Overworld loader guard failed')
   target=target if target==0x1a0000 else cpu_address(target)
@@ -124,7 +124,7 @@ def verify_output(p,out):
 
 def add_node(p,source,direction,distance,label_source,entry_source,flag):
  from .world import position,DELTAS
- if not p.expanded:raise FormatError('Enable 1 MiB export first')
+ if not p.expanded:raise FormatError('This needs the 1 MiB ROM size (File, ROM size)')
  if source not in nodes(p) or direction not in range(4) or not 1<=distance<=31 or not 1<=flag<=255:raise FormatError('Invalid new route settings')
  if not 1<=label_source<=56 or not (entry_source in p.newmaps or 22<=entry_source<=55):raise FormatError('Choose an existing location for label and entry')
  r=next(r for r in routes(p) if (r.node,r.direction)==(source,direction))

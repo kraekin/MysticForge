@@ -93,18 +93,17 @@ class FlagAudit:
             if off is None or on is None:continue
             def destination(d):return f'{rom.areas[d[0]].name}, area ${d[0]:02X}, ({d[1]}, {d[2]})'
             self.add(flag,'Entrance','Destination choice',f'Clear → {destination(off)}; set → {destination(on)}',
-                     f'World event ${event:02X}',('event',(0x030000|u16(rom.data,pc(0x03BBD2)+event*2),None)),
+                     f'World event ${event:02X}',('event',(0x030000|u16(rom.data,rom.find(0x03BBD2)+event*2),None)),
                      'Verified entrance branch, not proof of the flag’s full story meaning.')
         native=json.loads((Path(__file__).with_name('data')/'flag_native_evidence.json').read_text())
         self.notes.append(native['scope'])
-        helpers=native['helpers'];payload=bytes.fromhex(helpers['bytes'])
-        valid=rom.sha256==native['rom_sha256'] and rom.data[pc(helpers['start']):pc(helpers['start'])+len(payload)]==payload
+        helpers=native['helpers'];valid=rom.has(helpers['start'],helpers['bytes'])
         for call in native['calls']:
-            raw=bytes.fromhex(call['bytes']);start=pc(call['start'])
-            if not valid or rom.data[start:start+len(raw)]!=raw:
+            raw=bytes.fromhex(call['bytes'])
+            if not valid or not rom.has(call['start'],raw):
                 self.notes.append('Native evidence failed its local ROM byte guard and was omitted.');continue
             if call['flag'] is None:self.unresolved.append(call);continue
-            self.add(call['flag'],'Native',call['action'],f'{call["action"]} from native engine code',f'CPU ${call["address"]:06X}',None,
+            self.add(call['flag'],'Native',call['action'],f'{call["action"]} from native engine code',f'CPU ${rom.at(call["address"]):06X}',None,
                      call['explanation']+'\nSource: '+call['source']+f' at ${call["source_address"]:06X}\nMatched local bytes: '+raw.hex(' ').upper())
         self.notes.extend(['References count source uses and area aliases, not unique physical instructions.',
                            'Event inventory limits: '+'; '.join(catalog.notes) if catalog.notes else 'Event inventory completed within its configured limits; native routines and runtime-generated code are not exhaustively decoded.',

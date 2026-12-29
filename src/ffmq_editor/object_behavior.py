@@ -1,4 +1,4 @@
-"""Read-only object profiles from the local v1.0 loader, not guessed scripts."""
+"""Read-only object profiles from the local ROM loader, not guessed scripts."""
 from dataclasses import dataclass
 from .rom import pc,read
 from .field_actions import DIRECTIONS
@@ -36,15 +36,15 @@ class ObjectBehavior:
 def object_behavior(rom,obj):
     index=((obj[2]&192)>>1)|(obj[4]&31)
     if index>=PROFILE_COUNT:return None
-    # Exact v1.0 loader operands and bit extraction. Reject unrelated ROM code.
-    if read(rom.data,pc(0x01A77D),4)!=bytes.fromhex('bfe4870b'):return None
+    # Exact loader operands and bit extraction. Reject unrelated ROM code.
+    if not rom.has(0x01A77D,'bfe4870b'):return None
     return ObjectBehavior(index,read(rom.data,pc(PROFILE_BASE)+index*2,2),(obj[3]>>6)&3)
 
 
 def compatible_profiles(rom,index):
     """Preserve animation layout, masks and offsets; vary only state/speed."""
     if not 0<=index<PROFILE_COUNT:return ()
-    if read(rom.data,pc(0x01A77D),4)!=bytes.fromhex('bfe4870b'):return ()
+    if not rom.has(0x01A77D,'bfe4870b'):return ()
     base=pc(PROFILE_BASE);original=rom.data[base+2*index:base+2*index+2]
     return tuple(ObjectBehavior(i,rom.data[base+2*i:base+2*i+2],0) for i in range(PROFILE_COUNT)
                  if rom.data[base+2*i]&63==original[0]&63 and rom.data[base+2*i+1]&63==original[1]&63)

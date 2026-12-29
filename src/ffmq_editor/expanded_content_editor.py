@@ -11,7 +11,21 @@ def commit(w,operation,label):
     except (ValueError,IndexError) as error:restore(w.project,before);w.error(error);return False
     restore(w.project,before);w.stack.push(StructureCommand(w,before,after,label));return True
 
+def delete(w,operation,label,question=None):
+    """Commit a deletion. Says why it is refused before asking for confirmation."""
+    if question:
+        if not w.confirm_database_edits():return False
+        w.end_stroke();before=snapshot(w.project)
+        try:operation();w.project.validate_expansion()
+        except (ValueError,IndexError) as error:w.error(error);return False
+        finally:restore(w.project,before)
+        if QMessageBox.question(w,label+'?',question+' You can undo this.',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:return False
+    return commit(w,operation,label)
+
 def private_metatiles(w,area_id):
+    if w.project.tileset(area_id)>=16:
+        from .removal import share_metatiles
+        delete(w,lambda:share_metatiles(w.project,area_id),'Use the shared metatile set',f'{w.rom.areas[area_id].name} goes back to the metatile set it had before. Changes made to its own set are lost.');return
     if not w.project.expanded:show_expansion(w);return
     if QMessageBox.question(w,'Make metatiles independent?',f'Copy all 128 metatile definitions and their gameplay properties for {w.rom.areas[area_id].name}, area ${area_id:02X}?\n\nOther configurations retain their sets. Source pixels, palettes and story remap rules remain shared. New copies use one of 16 private-set slots.',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:return
     commit(w,lambda:copy_metatiles(w.project,area_id),'Make metatile set independent')

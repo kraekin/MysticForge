@@ -1,6 +1,5 @@
 """Verified movement encoding and length-preserving original scene edits."""
-from .rom import pc,FormatError
-from .field_actions import field_action
+from .rom import FormatError
 GUARDS={
  0x01c02f:'e220c210a9108d9319adef1929038d8b0e8dd719a9408d2919a9018d2819a9018d2a198df719a900ebadee194a4a4a4aa85a2072c0205c937a88d0f59c29199c2a1960',
  0x01bb95:'e220c210209dcf9054bd721a48a9109d721abd801a29cf9d801aadef1929038d2b190a0a0a0a1d801a9d801a2081cca900ebadee194a4a4a4aa85ada0820ecca20cf8228fabd721ad0f17a88f00b5aa9109d721a2081cc80e2689d',
@@ -8,8 +7,7 @@ GUARDS={
 }
 def verify(p):
  for at,h in GUARDS.items():
-  raw=bytes.fromhex(h)
-  if p.base_rom.data[pc(at):pc(at)+len(raw)]!=raw:raise FormatError('Movement handler guard failed.')
+  if not p.base_rom.has(at,h):raise FormatError('Movement handler guard failed.')
 
 def family(action,value):
  if action in (0x26,0x27):return ('audio',action)
@@ -51,15 +49,19 @@ def movement(p,node):
  verify(p);kind=node['kind'];direction=node['direction']
  if type(direction) is not int or not 0<=direction<=3:raise FormatError('Choose a movement direction.')
  player=kind=='walk_player';slot=0
- if not player:
+ if kind in ('walk_slot','turn_slot'):
+  slot=node['slot']
+  if type(slot) is not int or not 0<=slot<=15:raise FormatError('Choose who moves.')
+ elif not player:
   area=node['actor_area'];slot=node['actor_object']
   if type(area) is not int or not 0<=area<len(p.rom.areas) or type(slot) is not int or not 0<=slot<min(16,len(p.objects(area))):raise FormatError('Choose an existing object slot on this map.')
- if kind=='turn_object':return bytes((0x2c,(direction<<4)|slot,0x44))
+ if kind in ('turn_object','turn_slot'):return bytes((0x2c,(direction<<4)|slot,0x44))
  count=node['tiles']
  if type(count) is not int or not 1<=count<=63:raise FormatError('Walk between 1 and 63 tiles.')
+ base=(0x50 if player else 0x40)+(7 if node.get('backwards') else 0)
  result=bytearray()
  while count:
-  n=min(15,count);result.extend((0x2c,(n<<4)|slot,(0x50 if player else 0x40)+direction));count-=n
+  n=min(15,count);result.extend((0x2c,(n<<4)|slot,base+direction));count-=n
  return bytes(result)
 
 

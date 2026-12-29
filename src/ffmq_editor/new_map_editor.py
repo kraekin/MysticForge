@@ -6,21 +6,31 @@ from .render import qimage
 import numpy as np
 from .expanded_content_editor import commit
 
+def delete_map(w):
+ from .expanded_content_editor import delete
+ from .removal import remove_map
+ area=w.area_id;p=w.project
+ if area not in p.newmaps:return
+ source=p.newmaps[area]['source'];later=len(p.rom.areas)-1-area
+ question=f'Delete {p.rom.areas[area].name} with its terrain, objects, entrances and custom events?'
+ if later:question+=f' The {later} new map{"s" if later>1 else ""} after it move{"" if later>1 else "s"} down one area ID.'
+ if delete(w,lambda:remove_map(p,area),'Delete map',question):w.arrival=None;w.select_area(source)
+
 def open_new_map(w):
  if not w.project.expanded:
   from .expansion_editor import show_expansion
   show_expansion(w);return
  d=QDialog(w);d.setWindowTitle('New map');d.resize(600,410);box=QVBoxLayout(d)
- note=QLabel('Create a new area ID with independent terrain. Choose its size independently. The template supplies tileset, backgrounds and animation settings. The map starts with a floor tile and no objects, entrances or restoration scripts. Add those deliberately after designing it. Original maps remain intact.');note.setWordWrap(True);box.addWidget(note)
- form=QFormLayout();box.addLayout(form);name=QLineEdit('New map');form.addRow('Editor name',name);source=QComboBox()
+ note=QLabel('The new map starts empty, with one floor tile everywhere. It takes its tiles, background and animations from the map you choose here.');note.setWordWrap(True);box.addWidget(note)
+ form=QFormLayout();box.addLayout(form);name=QLineEdit('New map');form.addRow('Name',name);source=QComboBox()
  for a in w.rom.areas[:108]:
   if a.layout_id:source.addItem(f'{a.name} · area ${a.id:02X}',a.id)
- source.setCurrentIndex(max(0,source.findData(w.area_id)));form.addRow('Graphics template',source)
+ source.setCurrentIndex(max(0,source.findData(w.area_id)));form.addRow('Look of',source)
  from .map_geometry import SIZES
  width=QComboBox();height=QComboBox()
  for size in SIZES:width.addItem(str(size)+' tiles',size);height.addItem(str(size)+' tiles',size)
  form.addRow('Width',width);form.addRow('Height',height)
- floor=QComboBox();floor.setMaxVisibleItems(12);form.addRow('Starting floor tile',floor)
+ floor=QComboBox();floor.setMaxVisibleItems(12);form.addRow('Floor',floor)
  floor_hint=QLabel();floor_hint.setWordWrap(True);box.addWidget(floor_hint)
  def floor_info():floor_hint.setText(floor.itemData(floor.currentIndex(),Qt.ItemDataRole.ToolTipRole) or '')
  from PySide6.QtCore import Qt
@@ -33,8 +43,8 @@ def open_new_map(w):
    floor.addItem(icon,f'Tile ${n:02X}'+(' · background shows through' if transparent else ''),n);floor.setItemData(floor.count()-1,tip,Qt.ItemDataRole.ToolTipRole)
   floor_info()
  source.currentIndexChanged.connect(tiles);tiles()
- hint=QLabel('The entry starts in the center. Choose this map in Add overworld location or as the destination in Add entrance. Build an exit before testing. Map names here are editor labels, not new in-game dialogue.');hint.setWordWrap(True);box.addWidget(hint)
- button=QPushButton('Create new map');box.addWidget(button)
+ hint=QLabel('The player arrives in the middle. To make it reachable, choose it for a new entrance or a new overworld location. It also needs a way out. The name is only shown in this editor.');hint.setWordWrap(True);box.addWidget(hint)
+ box.addStretch(1);button=QPushButton('Create new map');button.setDefault(True);box.addWidget(button)
  def apply():
   result=[]
   if floor.currentData() is None:w.error('This template has no verified ordinary floor tile.');return

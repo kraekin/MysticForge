@@ -15,9 +15,9 @@ def install():
     sys.excepthook=report
 
 def show(w):
-    from PySide6 import __version__
+    from PySide6 import __version__ as qt_version
     from PySide6.QtWidgets import QMessageBox,QApplication
     from . import __version__
-    text=f'MysticForge {__version__} · early alpha\nPython: {platform.python_version()}\nPySide6: {__version__}\nPlatform: {platform.platform()}\nROM: USA v1.0\nLogs: {recovery_directory().parent / "logs"}\nRecovery: {recovery_directory()}'
+    text=f'MysticForge {__version__} · early alpha\nPython: {platform.python_version()}\nPySide6: {qt_version}\nPlatform: {platform.platform()}\nROM: {w.project.base_rom.release.name}\nLogs: {recovery_directory().parent / "logs"}\nRecovery: {recovery_directory()}'
     box=QMessageBox(w);box.setWindowTitle('Diagnostics');box.setText(text);copy=box.addButton('Copy diagnostics',QMessageBox.ButtonRole.ActionRole);box.addButton(QMessageBox.StandardButton.Close);box.exec()
     if box.clickedButton()==copy:QApplication.clipboard().setText(text)

@@ -1,5 +1,7 @@
 """Shared treasure rewards, encounter groups and formation members."""
-from PySide6.QtWidgets import QWidget,QVBoxLayout,QHBoxLayout,QLabel,QSpinBox,QComboBox,QCheckBox,QPushButton,QTabWidget,QFormLayout,QScrollArea
+from PySide6.QtWidgets import QComboBox,QCheckBox,QPushButton
+from .panels import HexBox,Page,Technical,form,heading,hint,row
+from .ui_kit import narrow
 from .rom import pc,read
 from .resources import changes
 
@@ -10,47 +12,46 @@ def enemy_name(rom,index):
     raw=rom.fixed('monster_name',index) if hasattr(rom,'fixed') else read(rom.data,pc(0x0CCBA0)+index*16,16)
     return name(raw)
 
-class ContentEditor(QWidget):
-    def __init__(self,window):
-        super().__init__();self.window=window
-        outer=QVBoxLayout(self);self.tabs=QTabWidget();outer.addWidget(self.tabs)
-        self.info=QLabel();self.info.setWordWrap(True);outer.addWidget(self.info)
-        reward=QWidget();box=QVBoxLayout(reward);self.tabs.addTab(reward,"Chest rewards")
-        self.treasure=QSpinBox();self.treasure.setRange(0,250);self.treasure.setDisplayIntegerBase(16);self.treasure.setPrefix("Reward ID $");box.addWidget(self.treasure)
-        self.item=QComboBox()
-        for i,name in enumerate(ITEM_NAMES):self.item.addItem(f"${i:02X} · {name}",i)
-        self.item.addItem("$DD · Bomb refill",0xdd);self.item.addItem("$DE · Projectile refill",0xde);box.addWidget(self.item)
-        button=QPushButton("Apply shared reward");button.clicked.connect(self.commit_reward);box.addWidget(button)
-        note=QLabel("The object interaction ID selects this reward. Amounts, refill type, opening animation and persistence are controlled by the game's scripts. Shared IDs change together.");note.setWordWrap(True);box.addWidget(note);box.addStretch()
-        body=QWidget();scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(body);self.tabs.addTab(scroll,"Encounters");box=QVBoxLayout(body)
-        self.encounter_scroll=scroll
-        self.encounter=QSpinBox();self.encounter.setRange(0,206);self.encounter.setPrefix("Encounter $");self.encounter.setDisplayIntegerBase(16);box.addWidget(self.encounter)
-        note=QLabel("Each battle selects one of these three variants. Editing one lineup leaves the other variants available. Choose Edit beside a lineup, or use the same formation for all variants below.");note.setWordWrap(True);box.addWidget(note)
-        self.variants=[];self.variant_names=[];form=QFormLayout()
+class ContentEditor:
+    """The Chest and Enemies tabs beside the object they belong to."""
+    def __init__(self,window,tabs):
+        self.window=window;self.tabs=tabs
+        page=Page();box=page.box;tabs.addTab(page,'Chest');box.addWidget(heading('Chest reward'))
+        fields=form();box.addLayout(fields)
+        self.treasure=HexBox();self.treasure.setRange(0,250);fields.addRow('Reward',self.treasure)
+        self.item=narrow(QComboBox())
+        for i,name in enumerate(ITEM_NAMES):self.item.addItem(f'{name} · {i:02X}',i)
+        self.item.addItem('Bomb refill · DD',0xdd);self.item.addItem('Projectile refill · DE',0xde);fields.addRow('Contains',self.item)
+        button=QPushButton('Apply reward');button.clicked.connect(self.commit_reward);box.addWidget(button)
+        box.addWidget(hint('The game decides how many you get. Chests with the same reward number change together.'))
+        self.reward_uses=hint();box.addWidget(self.reward_uses)
+
+        page=Page();self.encounter_scroll=page;box=page.box;tabs.addTab(page,'Enemies');box.addWidget(heading('Enemy group'))
+        box.addWidget(hint('The game picks one of three line-ups for each battle.'))
+        fields=form();box.addLayout(fields)
+        self.encounter=HexBox();self.encounter.setRange(0,206);fields.addRow('Group',self.encounter)
+        self.variants=[];self.variant_names=[]
         for i in range(3):
-            spin=QSpinBox();spin.setRange(0,233);spin.setDisplayIntegerBase(16);self.variants.append(spin)
-            row=QWidget();line=QHBoxLayout(row);line.setContentsMargins(0,0,0,0);line.addWidget(spin)
-            button=QPushButton("Edit lineup");button.clicked.connect(lambda checked=False,s=spin:self.edit_variant(s.value()));line.addWidget(button)
-            form.addRow(f"Variant {i+1} · ID $",row)
-            label=QLabel();label.setWordWrap(True);self.variant_names.append(label);form.addRow(label)
+            spin=HexBox();spin.setRange(0,233);self.variants.append(spin)
+            button=QPushButton('Edit');button.setToolTip('Show this line-up below');button.clicked.connect(lambda checked=False,s=spin:self.edit_variant(s.value()))
+            fields.addRow(f'Line-up {i+1}',row(spin,button));label=hint();self.variant_names.append(label);fields.addRow(label)
             spin.valueChanged.connect(self.update_variant_names)
-        box.addLayout(form);button=QPushButton("Apply shared encounter");button.clicked.connect(self.commit_encounter);box.addWidget(button)
-        self.formation=QSpinBox();self.formation.setRange(0,233);self.formation.setPrefix("Inspect/edit formation $");self.formation.setDisplayIntegerBase(16);box.addWidget(self.formation)
-        self.formation_scope=QLabel();self.formation_scope.setWordWrap(True);box.addWidget(self.formation_scope)
+        button=QPushButton('Apply group');button.clicked.connect(self.commit_encounter);box.addWidget(button);self.encounter_uses=hint();box.addWidget(self.encounter_uses)
+        box.addSpacing(8);box.addWidget(heading('Line-up'));fields=form();box.addLayout(fields)
+        self.formation=HexBox();self.formation.setRange(0,233);fields.addRow('Line-up',self.formation)
         self.enemies=[];self.high=[]
         for i in range(3):
-            line=QHBoxLayout();combo=QComboBox();combo.addItem("Empty",255)
-            for enemy in range(81):combo.addItem(f"${enemy:02X} · {enemy_name(window.project,enemy)}",enemy)
-            check=QCheckBox("Bit 7");check.setToolTip("Per-slot high flag loaded separately by the battle engine; preserve it unless intentionally changing it.")
-            line.addWidget(combo);line.addWidget(check);self.enemies.append(combo);self.high.append(check);box.addLayout(line)
-        self.settings=QSpinBox();self.settings.setRange(0,255);self.settings.setDisplayIntegerBase(16);self.settings.setPrefix("Raw formation settings $");box.addWidget(self.settings)
-        advanced=QCheckBox("Show advanced formation flags");box.addWidget(advanced)
-        for control in [*self.high,self.settings]:
-            control.setVisible(False);advanced.toggled.connect(control.setVisible)
-        button=QPushButton("Apply shared formation");button.clicked.connect(self.commit_formation);box.addWidget(button)
-        button=QPushButton("Use this formation for all variants");button.clicked.connect(self.use_for_all);box.addWidget(button)
-        note=QLabel("Enemy objects select an encounter group. The game selects one of its three formations. Each formation has three enemy slots and a settings byte. Sprite artwork on the field is a separate object setting.");note.setWordWrap(True);box.addWidget(note);box.addStretch()
-        self.treasure.valueChanged.connect(self.refresh);self.encounter.valueChanged.connect(self.refresh);self.formation.valueChanged.connect(self.refresh);self.tabs.currentChanged.connect(self.refresh)
+            combo=narrow(QComboBox());combo.addItem('Empty',255)
+            for enemy in range(81):combo.addItem('',enemy)
+            self.enemies.append(combo);fields.addRow(f'Enemy {i+1}',combo)
+        self.formation_scope=hint();box.addWidget(self.formation_scope)
+        button=QPushButton('Apply line-up');button.clicked.connect(self.commit_formation);box.addWidget(button)
+        button=QPushButton('Use it for the whole group');button.setToolTip('All three line-ups of the group become this one');button.clicked.connect(self.use_for_all);box.addWidget(button)
+        technical=Technical();box.addWidget(technical);raw=form();technical.box.addLayout(raw)
+        self.settings=HexBox();self.settings.setRange(0,255);raw.addRow('Settings byte',self.settings)
+        for i in range(3):
+            check=QCheckBox(f'Bit 7 of enemy {i+1}');check.setToolTip('The battle engine reads this bit separately. Its meaning is not known.');self.high.append(check);raw.addRow('',check)
+        self.treasure.valueChanged.connect(self.refresh);self.encounter.valueChanged.connect(self.refresh);self.formation.valueChanged.connect(self.refresh);tabs.currentChanged.connect(self.refresh)
 
     def update_variant_names(self):
         from collections import Counter
@@ -61,7 +62,7 @@ class ContentEditor(QWidget):
 
     def edit_variant(self,formation):
         self.formation.setValue(formation)
-        self.encounter_scroll.ensureWidgetVisible(self.enemies[-1],0,70)
+        self.encounter_scroll.ensureWidgetVisible(self.enemies[-1],0,90)
         self.enemies[0].setFocus()
 
     def use_for_all(self):
@@ -71,8 +72,14 @@ class ContentEditor(QWidget):
         edits.update(changes(self.window.project,"encounter",self.encounter.value(),bytes([self.formation.value()])*3))
         self.window.commit_changes(edits,"Use one formation for all encounter variants")
 
-    def refresh(self):
+    def refresh(self,*_):
         p=self.window.project
+        # Reload only the controls whose own record changed. Otherwise browsing a
+        # lineup would discard variants that have not been applied yet.
+        def changed(name,kind,index):
+            record=(id(p),index,p.fixed(kind,index));loaded=getattr(self,'_loaded',{})
+            if loaded.get(name)==record:return False
+            self._loaded={**loaded,name:record};return True
         # Terrain painting, preview flags and selection do not change these
         # tables or references. Include sparse values so undo/redo invalidates too.
         kinds={'monster_name','treasure','encounter','formation','object','extra_object','object_count'}
@@ -81,20 +88,22 @@ class ContentEditor(QWidget):
         if getattr(self,'_refresh_signature',None)==signature:return
         names=tuple(enemy_name(p,i) for i in range(81))
         for combo in self.enemies:
-            for i in range(81):combo.setItemText(i+1,f'${i:02X} · {names[i]}')
+            for i in range(81):combo.setItemText(i+1,f'{names[i]} · {i:02X}')
         p=self.window.project
-        self.item.setCurrentIndex(self.item.findData(p.fixed("treasure",self.treasure.value())[0]))
-        for spin,value in zip(self.variants,p.fixed("encounter",self.encounter.value())):
-            spin.blockSignals(True);spin.setValue(value);spin.blockSignals(False)
-        raw=p.fixed("formation",self.formation.value())
-        for combo,check,value in zip(self.enemies,self.high,raw):combo.setCurrentIndex(combo.findData(255 if value==255 else value&127));check.setChecked(value!=255 and bool(value&128))
-        self.settings.setValue(raw[3])
+        if changed('treasure','treasure',self.treasure.value()):self.item.setCurrentIndex(self.item.findData(p.fixed("treasure",self.treasure.value())[0]))
+        if changed('encounter','encounter',self.encounter.value()):
+            for spin,value in zip(self.variants,p.fixed("encounter",self.encounter.value())):
+                spin.blockSignals(True);spin.setValue(value);spin.blockSignals(False)
+        if changed('formation','formation',self.formation.value()):
+            raw=p.fixed("formation",self.formation.value())
+            for combo,check,value in zip(self.enemies,self.high,raw):combo.setCurrentIndex(combo.findData(255 if value==255 else value&127));check.setChecked(value!=255 and bool(value&128))
+            self.settings.setValue(raw[3])
         self.update_variant_names()
         users=[i for i in range(207) if self.formation.value() in p.fixed("encounter",i)]
-        self.formation_scope.setText("This lineup is shared by "+str(len(users))+" encounter group(s). Changing its enemies affects those groups too. Use for all variants also applies your lineup edits. Field sprites are edited separately.")
-        kind=2 if self.tabs.currentIndex()==0 else 1;resource=self.treasure.value() if kind==2 else self.encounter.value()
-        refs=[f"{a.id:02X}/{i:02X}" for a in p.rom.areas for i,obj in enumerate(p.objects(a.id)) if ((obj[5]>>3)&3)==kind and obj[1]==resource]
-        self.info.setText("Object uses (area/object): "+(", ".join(refs) or "none")+". Scripts and battlefields may also use this resource.")
+        self.formation_scope.setText(f'Used by {len(users)} enemy groups, which change together.' if len(users)!=1 else 'Only one enemy group uses it.')
+        for kind,resource,label in ((2,self.treasure.value(),self.reward_uses),(1,self.encounter.value(),self.encounter_uses)):
+            refs=[f"{a.name} {i:02X}" for a in p.rom.areas for i,obj in enumerate(p.objects(a.id)) if ((obj[5]>>3)&3)==kind and obj[1]==resource]
+            label.setText(('Used by: '+', '.join(refs[:6])+(f' and {len(refs)-6} more' if len(refs)>6 else '') if refs else 'No object on a map uses it')+'.')
 
         self._refresh_signature=signature
 
@@ -102,11 +111,13 @@ class ContentEditor(QWidget):
         objects=self.window.project.objects(self.window.area_id)
         if not 0<=index<len(objects):return
         obj=objects[index];kind=(obj[5]>>3)&3
-        if kind==2 and obj[1]<251:self.tabs.setCurrentIndex(0);self.treasure.setValue(obj[1])
+        if kind==2 and obj[1]<251:self.treasure.setValue(obj[1])
         elif kind==1 and obj[1]<207:
-            self.tabs.setCurrentIndex(1);self.encounter.setValue(obj[1]);self.formation.setValue(self.window.project.fixed("encounter",obj[1])[0])
-        else:self.window.statusBar().showMessage("This object uses a script or unsupported reference; no reward/encounter was guessed.");return
-        self.refresh();self.window.content_dock.show();self.window.content_dock.raise_()
+            self.encounter.setValue(obj[1]);self.formation.setValue(self.window.project.fixed("encounter",obj[1])[0])
+        else:return
+        # Stay on the tab that is open, unless it is about the other kind.
+        if self.tabs.currentIndex() in (1,2):self.tabs.setCurrentIndex(1 if kind==2 else 2)
+        self.refresh()
 
     def commit_reward(self):
         if self.item.currentData() is not None:self.window.commit_changes(changes(self.window.project,"treasure",self.treasure.value(),bytes([self.item.currentData()])),"Edit shared chest reward")

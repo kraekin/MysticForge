@@ -5,8 +5,37 @@ import json
 import os
 import tempfile
 
-from .rom import Rom, FormatError, BASE_SHA256, encode_map, decode_map
+from .rom import Rom, FormatError, encode_map, decode_map
+from .versions import release_of
 from .resources import span
+
+# 16 to 19 were also used by another copy of the editor. See event_tree.convert.
+PROJECT_VERSION = 20
+
+def check_version(document):
+    if not isinstance(document, dict) or document.get("format") != "ffmq-map-project":
+        raise FormatError("This file is not a MysticForge project")
+    version = document.get("version")
+    if version not in range(1, PROJECT_VERSION+1):
+        raise FormatError(f"This project was saved by another MysticForge that uses newer project files (version {version}). This one can open versions up to {PROJECT_VERSION}. The file was not changed.")
+
+def too_new(path):
+    """Why this MysticForge cannot open a project file at all, or nothing."""
+    try:
+        check_version(json.loads(Path(path).read_text(encoding="utf-8")))
+    except FormatError as error:
+        return str(error)
+    except (OSError, ValueError):
+        pass
+    return ''
+
+def project_release(path):
+    """The game version a project file was made with, or None if it does not say."""
+    try:
+        document = json.loads(Path(path).read_text(encoding="utf-8"))
+        return release_of(document["base_sha256"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 def atomic_write(path: Path, data: bytes):
     path = Path(path)
@@ -37,6 +66,7 @@ class Project:
         self.newmaps={}
         self.map_sizes={}
         self.story_scene=None
+        self.rebuilt_events={}
         self.sprite_sets={}
         self.event_edits={}
         self.private_dialogues={}
@@ -81,12 +111,14 @@ class Project:
         raise FormatError('Unknown layout resource')
 
     def validate_expansion(self):
+        # Custom events can name new maps, so the map catalog must exist first.
+        from .new_maps import sync_catalog,validate as validate_maps
+        sync_catalog(self)
         from .event_editing import validate as validate_events
         validate_events(self)
-        from .private_dialogue import validate as validate_dialogues
+        from .private_dialogue import plan as validate_dialogues
         validate_dialogues(self)
-        from .new_maps import sync_catalog,validate as validate_maps
-        sync_catalog(self);validate_maps(self)
+        validate_maps(self)
         from .map_geometry import validate as validate_geometry
         validate_geometry(self)
         from .story_scenes import validate as validate_scene
@@ -121,7 +153,7 @@ class Project:
     def copy_terrain(self, area_id):
         self.validate_expansion()
         if type(area_id) is not int or not 0<=area_id<len(self.rom.areas):raise FormatError('Invalid terrain configuration')
-        if not self.expanded:raise FormatError('Enable 1 MiB expanded export first')
+        if not self.expanded:raise FormatError('This needs the 1 MiB ROM size (File, ROM size)')
         area=self.rom.areas[area_id]
         if area_id in self.layout_bindings:raise FormatError('This configuration already has independent terrain')
         available=next((i for i in range(44,64) if i not in self.layout_copies),None)
@@ -225,6 +257,13 @@ class Project:
         if kind=="destination" and destination(self,resource) is not None:return bytes(self.get((kind,resource,i)) for i in range(3))
         size=({"world_node":2,"world_gate":4,"world_action":2}[kind] if kind in ("world_node","world_gate","world_action") and resource in self.world["nodes"] else None)
         size=size if size is not None else KINDS[kind][1] if kind in KINDS and resource in self.content['sets'] else 3 if kind=="coordinate" or (kind=='destination' and entrance_index(resource,0x210000) in self.content['entrances']) else self.rom.route_sizes[resource] if kind=="world_route" else span(kind,resource)[1]
+        if kind not in ("coordinate","world_route") and not (kind in KINDS and resource in self.content['sets']) and not (kind=='destination' and entrance_index(resource,0x210000) is not None) and not (kind in ("world_node","world_gate","world_action") and resource in self.world["nodes"]):
+            # An ordinary ROM record: read it whole, then lay the edits over it.
+            offset,size=span(kind,resource);data=bytearray(self.rom.data[offset:offset+size])
+            for i in range(size):
+                value=self.edits.get((kind,resource,i))
+                if value is not None:data[i]=value
+            return bytes(data)
         return bytes(self.get((kind,resource,i)) for i in range(size))
 
     def state(self, area_id: int, flags=None) -> StateView:
@@ -269,14 +308,15 @@ class Project:
         self.validate_expansion()
         from .expanded_content import encode
         from .world_expansion import encode as encode_world
-        return {"format": "ffmq-map-project", "version": 15,
-                "private_dialogues":[[a,r] for a,r in sorted(self.private_dialogues.items())],
+        return {"format": "ffmq-map-project", "version": PROJECT_VERSION,
+                "private_dialogues":[[*divmod(a,256),r] for a,r in sorted(self.private_dialogues.items())],
                 "setup_labels":[[a,r] for a,r in sorted(self.setup_labels.items())],
-                "event_edits":[[a,r] for a,r in sorted(self.event_edits.items())], "base_sha256": BASE_SHA256,
+                "event_edits":[[a,r] for a,r in sorted(self.event_edits.items())], "base_sha256": self.base_rom.release.sha256,
                 "content":encode(self),
                 "world":encode_world(self),
                 "sprite_sets":[[i,{"labels":c["labels"],"base":c["base"],"data":c["data"].hex(),"presets":[o.hex() for o in c["presets"]]}] for i,c in sorted(self.sprite_sets.items())],
                 "story_scene":self.story_scene,
+                "rebuilt_events":[[a,r] for a,r in sorted(self.rebuilt_events.items())],
                 "map_sizes":[[i,list(size)] for i,size in sorted(self.map_sizes.items())],
                 "newmaps":[[i,c] for i,c in sorted(self.newmaps.items())],
                 "landmarks":None if self.landmarks is None else [r.hex() for r in self.landmarks],
@@ -294,12 +334,24 @@ class Project:
 
     @classmethod
     def load(cls, rom, path):
-        path = Path(path)
+        try:
+            return cls._load(rom, Path(path))
+        except FormatError:
+            raise
+        except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
+            raise FormatError(f"This project file is damaged or incomplete ({type(error).__name__}: {error})") from error
+
+    @classmethod
+    def _load(cls, rom, path):
         if path.stat().st_size > 16*1024*1024:
             raise FormatError("Project file is too large")
-        document = json.loads(path.read_text())
-        if document.get("format") != "ffmq-map-project" or document.get("version") not in (1,2,3,4,5,6,7,8,9,10,11,12,13,14,15) or document.get("base_sha256") != BASE_SHA256:
-            raise FormatError("Unsupported project or base ROM")
+        document = json.loads(path.read_text(encoding="utf-8"))
+        check_version(document)
+        release = release_of(document.get("base_sha256"))
+        if release is None:
+            raise FormatError("This project was made from a ROM that MysticForge does not support")
+        if release is not rom.release:
+            raise FormatError(f"This project was made with the {release.name} ROM, and the open ROM is {rom.release.name}. A project only works with the version it was made with.")
         project = cls(rom)
         try:
             for i,size in document.get("map_sizes",[]):
@@ -307,42 +359,46 @@ class Project:
                 project.map_sizes[i]=size
         except (TypeError,ValueError) as e:raise FormatError("Invalid map dimensions") from e
         try:
-            for a,r in document.get("private_dialogues",[]):
-                if type(a) is not int or a in project.private_dialogues:raise ValueError("Duplicate or invalid dialogue ID")
-                project.private_dialogues[a]=r
+            shared_dialogues={}
+            for *place,r in document.get("private_dialogues",[]):
+                if len(place) not in ((1,2) if document["version"]>=16 else (1,)) or any(type(n) is not int or not 0<=n<256 for n in place):raise ValueError("Invalid dialogue ID")
+                records=project.private_dialogues if len(place)==2 else shared_dialogues
+                key=place[0]*256+place[1] if len(place)==2 else place[0]
+                if key in records:raise ValueError("Duplicate dialogue ID")
+                records[key]=r
         except (TypeError,ValueError) as e:raise FormatError("Invalid independent dialogue") from e
         try:
             for a,r in document.get("setup_labels",[]):
                 if a in project.setup_labels:raise ValueError("Duplicate setup label")
                 project.setup_labels[a]=r
         except (TypeError,ValueError) as e:raise FormatError("Invalid map setup labels") from e
-        if document.get("version") in (9,10,11,12,13,14,15):
+        if document.get("version") >= 9:
             try:
                 for a,r in document.get("event_edits",[]):
                     if a in project.event_edits:raise ValueError("Duplicate event edit")
                     project.event_edits[a]=r
             except (TypeError,ValueError) as e:raise FormatError("Invalid event edits") from e
-        if document.get("version") in (8,9,10,11,12,13,14,15):
+        if document.get("version") >= 8:
             try:
                 for i,c in document.get("sprite_sets",[]):
                     if i in project.sprite_sets:raise ValueError('Duplicate sprite set')
                     project.sprite_sets[i]={"labels":c.get("labels",[f"Imported preset {n+1}" for n in range(len(c["presets"]))]),"base":c["base"],"data":bytes.fromhex(c["data"]),"presets":[bytes.fromhex(o) for o in c["presets"]]}
             except (KeyError,TypeError,ValueError) as e:raise FormatError('Invalid private sprite sets') from e
-        if document.get("version") in (7,8,9,10,11,12,13,14,15):
+        if document.get("version") >= 7:
             for i,c in document.get("newmaps",[]):
                 if i in project.newmaps:raise FormatError("Duplicate map ID")
                 project.newmaps[i]=c
-        if document.get("version") in (6,7,8,9,10,11,12,13,14,15) and document.get("landmarks") is not None:
+        if document.get("version") >= 6 and document.get("landmarks") is not None:
             try:project.landmarks=[bytes.fromhex(r) for r in document["landmarks"]]
             except (TypeError,ValueError) as e:raise FormatError("Invalid landmark data") from e
-        if document.get("version") in (5,6,7,8,9,10,11,12,13,14,15):
+        if document.get("version") >= 5:
             from .world_expansion import decode
             project.world=decode(document["world"])
-        if document.get('version') in (4,5,6,7,8,9,10,11,12,13,14,15):
+        if document.get('version') >= 4:
             from .expanded_content import decode
             try:project.content=decode(document['content'])
             except (KeyError,TypeError,ValueError) as error:raise FormatError('Invalid expanded content: '+str(error)) from error
-        if document.get('version') in (3,4,5,6,7,8,9,10,11,12,13,14,15):
+        if document.get('version') >= 3:
             try:
                 expansion=document['expansion'];project.expanded=expansion['enabled']
                 for copy in expansion['layouts']:
@@ -352,8 +408,11 @@ class Project:
                 for area_id,resource in expansion['bindings']:
                     if area_id in project.layout_bindings:raise ValueError('Duplicate binding')
                     project.layout_bindings[area_id]=resource
-                project.validate_expansion()
             except (KeyError,TypeError,ValueError) as error:raise FormatError('Invalid expansion data: '+str(error)) from error
+        # Edits need the map catalog, but the project can only be judged as a
+        # whole: objects and entrances may depend on edits that come later.
+        from .new_maps import sync_catalog
+        sync_catalog(project)
         seen = set()
         for item in document.get("edits", []):
             if not isinstance(item, list) or len(item) != 4:
@@ -363,7 +422,11 @@ class Project:
                 raise FormatError("Duplicate edit record")
             seen.add(key)
             project.set(key, item[3])
+        from .private_dialogue import convert_shared
+        convert_shared(project,shared_dialogues)
         project.story_scene=document.get("story_scene")
+        from .event_tree import convert
+        convert(project,document)
         project.validate_expansion()
         preview = document.get("preview", {})
         area = preview.get("area", 0)
@@ -519,7 +582,7 @@ class Project:
         if any(path==p.resolve() or (path.exists() and p.exists() and path.samefile(p)) for p in protected):
             raise FormatError('Choose a separate patch output file')
         output,report=self.build()
-        metadata=json.dumps({'tool':'MysticForge','version':__version__,'source':'Final Fantasy - Mystic Quest (USA), unheadered v1.0','source_sha256':BASE_SHA256},sort_keys=True,separators=(',',':')).encode('utf-8')
+        metadata=json.dumps({'tool':'MysticForge','version':__version__,'source':f'Final Fantasy - Mystic Quest, unheadered {self.base_rom.release.name}','source_sha256':self.base_rom.release.sha256},sort_keys=True,separators=(',',':')).encode('utf-8')
         patch=verified_patch(self.rom.data,output,kind,metadata)
         atomic_write(path,patch)
         return {'format':kind,'patch_bytes':len(patch),'rom_bytes':len(output),'writes':len(report),'verified':True}

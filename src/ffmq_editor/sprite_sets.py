@@ -14,6 +14,12 @@ def original(rom,selector):
     size=12+sum(bool(mask[i//8]&(128>>(i%8))) for i in range(44))
     return bytes(rom.data[start:start+size])
 
+def original_palettes(rom):
+    # Sets $29 and $2B use palette $FB, beyond the ordinary palette table.
+    rom=getattr(rom,'base_rom',rom);cached=getattr(rom,'_sprite_set_palettes',None)
+    if cached is None:cached=rom._sprite_set_palettes=frozenset(n for i in range(COUNT) for n in original(rom,i)[:6])
+    return cached
+
 def descriptor(rom,area):
     selector=rom.areas[area].header[2]
     return getattr(rom,'sprite_descriptors',{}).get(selector) or original(rom,selector)
@@ -29,12 +35,12 @@ def pack(palettes,entries,flags):
     for i in sorted(entries):raw[6+i//8]|=128>>(i%8)
     return bytes(raw)+bytes(entries[i] for i in sorted(entries))
 
-def slots(rom):return [0x90+u16(rom.data,pc(0x01a5df)+i*2)//32 for i in range(44)]
+def slots(rom):return [0x90+u16(rom.data,rom.find(0x01a5df)+i*2)//32 for i in range(44)]
 
 def frames(rom,obj):
     behavior=((obj[2]&192)>>1)|(obj[4]&31)
     at=pc(0x0b87e4)+behavior*2;b0,b1=rom.data[at:at+2];animation=b0&63
-    base=pc(0x00f141)+u16(rom.data,pc(0x00fdcf)+animation*2)
+    base=rom.find(0x00f141)+u16(rom.data,rom.find(0x00fdcf)+animation*2)
     result=[]
     for facing in range(4):
         for pose in range((b1&3)+1 if b1>>6==2 else 1):
@@ -63,11 +69,11 @@ def validate(p):
         if not isinstance(raw,bytes) or not 12<=len(raw)<=56:raise FormatError('Invalid sprite descriptor')
         try:pal,entries,flags=unpack(raw)
         except IndexError as e:raise FormatError('Truncated sprite descriptor') from e
-        if pack(pal,entries,flags)!=raw or any(n>=(0xddc4-0xd824)//16 for n in pal):raise FormatError('Invalid sprite palette or presence table')
+        if pack(pal,entries,flags)!=raw or any(n>=(0xddc4-0xd824)//16 and n not in original_palettes(p.base_rom) for n in pal):raise FormatError('Invalid sprite palette or presence table')
         if not isinstance(c['presets'],list) or len(c['presets'])>128 or any(not isinstance(o,bytes) or len(o)!=7 or o[0]==255 for o in c['presets']):raise FormatError('Invalid imported sprite presets')
 
 def choose(p,area,source):
-    if not p.expanded:raise FormatError('Enable expanded export first')
+    if not p.expanded:raise FormatError('This needs the 1 MiB ROM size (File, ROM size)')
     if not 0<=source<108 or p.base_rom.areas[source].layout_id==0:raise FormatError('Choose a field-map sprite set')
     if p.base_rom.areas[source].header[2]==255:raise FormatError('This configuration does not load a sprite set')
     p.sprite_sets[area]={'data':original(p.base_rom,p.base_rom.areas[source].header[2]),'presets':[],'labels':[],'base':p.base_rom.areas[source].header[2]}
@@ -78,7 +84,7 @@ def import_sprite(p,area,source,obj):
     """Find a slot/palette without changing any existing object's frame data."""
     import numpy as np
     from .sprites import Sprites
-    if not p.expanded:raise FormatError('Enable expanded export first')
+    if not p.expanded:raise FormatError('This needs the 1 MiB ROM size (File, ROM size)')
     if p.rom.areas[area].layout_id==0:raise FormatError('Use Artwork for overworld sprites')
     if p.rom.areas[area].header[2]==255:raise FormatError('This map does not load sprites yet. Choose a complete sprite set first, then add individual sprites.')
     raw=descriptor(p.rom,area);pal,entries,flags=unpack(raw)
@@ -145,7 +151,7 @@ def writes(p):
     if DATA+len(data)>END:raise FormatError('Private sprite descriptor bank full')
     result=[(TABLE,bytes(table),'sprite descriptor pointers'),(DATA,bytes(data),'sprite descriptors')]
     for addr,old,target in [(0x0b8200,0x0b8892,0x1f8800)]+[(a,0x0b88fc,0x1f8a00) for a in LOADS]:
-        at=pc(addr);expected=b'\xbf'+old.to_bytes(3,'little')
+        at=p.rom.find(addr);expected=b'\xbf'+old.to_bytes(3,'little')
         if p.rom.data[at:at+4]!=expected:raise FormatError('Sprite descriptor loader guard failed')
         result.append((at,b'\xbf'+target.to_bytes(3,'little'),'sprite descriptor loader'))
     return result

@@ -9,10 +9,10 @@ from .event_editing import index
 CURATED={
     **{i:(f'Base background ${i:02X}',
         'Same terrain and default appearance as $02-$04. No area-specific metatile replacement. Gameplay purpose is not established.',
-        'USA 1.0: shared area record; empty per-area action lists at $06:BE77/$06:BEE3/$06:BF15.') for i in (2,3,4)},
+        'Shared area record; empty per-area action lists at $06:BE77/$06:BEE3/$06:BF15.') for i in (2,3,4)},
     5:('Ocean background',
        'Uses the shared background terrain with an initial-state metatile replacement, producing the ocean appearance.',
-       'USA 1.0: area $05 action (flag $00, replacement $09, opcode $23); 13 metatile replacements. Gameplay purpose is not established.'),
+       'Area $05 action (flag $00, replacement $09, opcode $23); 13 metatile replacements. Gameplay purpose is not established.'),
     16:('Kaeli’s house','Loads the NPCs and objects for Kaeli’s house.','User gameplay identification; ROM entry/object data audited.'),
     17:('Other Foresta houses','Loads the objects used by the other Foresta houses.','User gameplay identification; ROM entry/object data audited.'),
     24:('Frozen Aquaria','Frozen Aquaria area record.','Verified restoration mapping; see RESTORATION_STATES.md.'),
