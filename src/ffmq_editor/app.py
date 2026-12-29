@@ -387,8 +387,8 @@ class MainWindow(QMainWindow):
 
         events=self.menuBar().addMenu("E&vents")
         from .event_window import show_events
-        self.action(events,"Events and dialogue…",lambda:show_events(self),"Ctrl+E")
-        self.action(events,"Scenes…",lambda:show_events(self,scope=2),"Ctrl+Shift+E");events.addSeparator()
+        self.action(events,"Events and dialogue…",lambda:show_events(self),"Ctrl+Shift+E")
+        self.action(events,"Scenes…",lambda:show_events(self,scope=2));events.addSeparator()
         from .event_browser import show_browser,show_flag_guide
         self.action(events,"Story flags…",lambda:show_flag_guide(self))
         self.action(events,"All scripts and their uses…",lambda:show_browser(self))

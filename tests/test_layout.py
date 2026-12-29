@@ -227,3 +227,9 @@ def test_saving_never_suggests_the_name_of_another_project(make_window, folder, 
     assert (folder/'My map.ffmq.json').read_text(encoding='utf-8') == 'someone else'
     window.save_project(save_as=True)                       # Its own name is fine.
     assert suggested[1].endswith('My map 2.ffmq.json')
+
+
+def test_every_shortcut_does_one_thing(make_window):
+    from PySide6.QtGui import QAction
+    keys = [k.toString() for a in make_window(16).findChildren(QAction) for k in a.shortcuts()]
+    assert len(keys) > 20 and len(set(keys)) == len(keys)

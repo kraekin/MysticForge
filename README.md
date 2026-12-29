@@ -34,7 +34,7 @@
 ## Current Status & Known Issues
 
 * **Known Issue:** Editor can be a bit sluggish, I am working through to improve performance, some stuff has been improved, but start up can be a bit slow sometimes. 
-* **Scripting/Events:** Everything people say and every scene can be edited step by step in the Events window (Ctrl+E, or double-click a person with the Objects tool). Changed events need the 1 MiB ROM size. A few effects of the game are listed by number because it is not known what they do.
+* **Scripting/Events:** Everything people say and every scene can be edited step by step in the Events window (Ctrl+Shift+E, or double-click a person with the Objects tool). Changed events need the 1 MiB ROM size. A few effects of the game are listed by number because it is not known what they do.
 * **Testing:** I've tested everything I could, but I haven't completed a full playthrough to verify every edge case. Expect bugs or potential game-breaking issues.
 * **UI/Labels:** Some labels, menus, or terms might be named oddly. I plan on doing a pass soon to clean up the wording and interface.
 
