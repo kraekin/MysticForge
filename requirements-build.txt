@@ -1,3 +1,11 @@
-Nuitka==4.2.1
+# Building the Windows program (one exe), with Python 3.13 and Visual Studio's C++ compiler.
+# In PowerShell, in this folder:
+#   pip install -r requirements-build.txt
+#   $env:PYTHONPATH = "src"
+#   python -m nuitka --onefile --onefile-no-compression --enable-plugin=pyside6 --include-package=ffmq_editor --include-package-data=ffmq_editor --include-data-files=src/ffmq_editor/data/dialogue_font_80_ff.bin=ffmq_editor/data/dialogue_font_80_ff.bin --windows-console-mode=disable --windows-icon-from-ico=src/ffmq_editor/data/mysticforge.ico --output-filename=MysticForge.exe --output-dir=build --company-name=MysticForge --product-name=MysticForge --file-description="MysticForge - FFMQ editor" --file-version=0.3.0.0 --product-version=0.3.0.0 run_editor.py
+# --onefile-no-compression makes the exe bigger, but far fewer virus scanners flag it by mistake.
+# The font has its own option because Nuitka leaves .bin files out of the package data.
+# To test the exe: MysticForge.exe --self-test <ROM> <report.json>
+Nuitka==4.4.4
 PySide6==6.11.2
 numpy==2.2.6
