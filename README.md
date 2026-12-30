@@ -6,7 +6,7 @@
 > **Warning:** This is an early alpha release. Use at your own risk! Not everything is complete, and some features are currently read-only. Always keep backups of your ROM and save files.
 
 <p align="center">
-  <img width="908" height="703" alt="MysticForge Preview" src="https://github.com/user-attachments/assets/506db728-769a-4cbb-b1b6-ee6ede5d339c" />
+  <img width="908" alt="MysticForge 0.3 with the Foresta map open" src="docs/screenshot.png" />
 </p>
 
 ---
