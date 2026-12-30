@@ -1,5 +1,5 @@
 """
-   MysticForge 0.2-09-2026 • FFMQ Editor • Early Alpha -- Use at your own risk, not everything is complete, and some stuff is still read only.
+   MysticForge 0.3-12-2026 • FFMQ Editor • Early Alpha -- Use at your own risk, not everything is complete, and some stuff is still read only.
    I have tested everything I could so far, but have not gone through the game completely to verify that everything works as intended. 
    As such, there may be bugs, issues, or game breaking shit that happens. 
 
