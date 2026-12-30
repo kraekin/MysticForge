@@ -1,97 +1,177 @@
-"""Task-oriented workspace controls; ROM/project behavior stays in its models."""
-from PySide6.QtCore import Qt,QSize,QRectF,QPointF
-from PySide6.QtGui import QAction,QActionGroup,QIcon,QPixmap,QPainter,QPen,QColor,QPolygonF
-from PySide6.QtWidgets import QWidget,QVBoxLayout,QHBoxLayout,QLabel,QComboBox,QStackedWidget,QDialog,QPushButton
+"""The bars, modes and panels around the map; ROM and project behavior stays in its models."""
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QAction,QActionGroup,QKeySequence
+from PySide6.QtWidgets import QToolBar,QLabel,QWidget,QSizePolicy,QComboBox,QDialog,QVBoxLayout,QPushButton
+from .ui_kit import M,tidy
 
-def tool_icon(kind):
-    pix=QPixmap(24,24);pix.fill(Qt.GlobalColor.transparent)
-    p=QPainter(pix);p.setRenderHint(QPainter.RenderHint.Antialiasing);p.setPen(QPen(QColor('#b7dfed'),2))
-    if kind=='Pencil':
-        p.drawPolygon(QPolygonF([QPointF(4,20),QPointF(6,13),QPointF(17,2),QPointF(22,7),QPointF(11,18)]));p.drawLine(6,13,11,18)
-    elif kind in ('Select','Move selection'):
-        p.setPen(QPen(QColor('#b7dfed'),2,Qt.PenStyle.DashLine));p.drawRect(3,3,18,18)
-        if kind=='Move selection':p.drawLine(7,12,17,12);p.drawLine(12,7,12,17)
-    elif kind=='Fill':
-        p.drawPolygon(QPolygonF([QPointF(3,12),QPointF(11,3),QPointF(20,12),QPointF(11,20)]));p.drawLine(3,12,20,12)
-    elif kind=='Stamp':p.drawRect(3,16,18,5);p.drawRect(8,4,8,12)
-    elif kind=='Objects':p.drawEllipse(8,2,8,8);p.drawRoundedRect(QRectF(5,12,14,10),3,3)
-    elif kind=='Tile behavior':
-        p.drawRect(3,3,18,18);p.drawLine(3,9,21,9);p.drawLine(3,15,21,15);p.drawLine(9,3,9,21);p.drawLine(15,3,15,21)
-    elif kind=='Entrances':p.drawRect(5,2,13,20);p.drawLine(1,12,14,12);p.drawLine(10,8,14,12);p.drawLine(10,16,14,12)
-    elif kind=='Overworld routes':
-        p.drawLine(5,6,18,6);p.drawLine(18,6,18,18);p.drawEllipse(2,3,6,6);p.drawEllipse(15,15,6,6)
-    elif kind=='Artwork':
-        p.drawRect(2,2,20,20);p.drawEllipse(5,5,4,4)
-        p.drawPolyline(QPolygonF([QPointF(3,20),QPointF(10,12),QPointF(14,16),QPointF(18,10),QPointF(22,16)]))
-    elif kind=='Eyedropper':p.drawLine(5,19,18,6);p.drawLine(14,4,21,11);p.drawEllipse(2,18,4,4)
-    else:
-        p.drawLine(3,12,21,12);p.drawLine(12,3,12,21)
-        p.drawLine(3,12,7,8);p.drawLine(21,12,17,16)
-    p.end();return QIcon(pix)
+WORLD_ONLY='Only the overworld has these'
+MODES=(('Tiles','Tiles','Paint the map, and see how it is set up','P'),('Objects','Objects','Characters, chests and enemies','O'),
+       ('Entrances','Entrances','Doors and exits, and where they lead','E'),('Collision','Tile behavior','Where you can walk','C'),
+       ('Routes','Overworld routes','Locations and paths on the overworld','R'),('Artwork','Artwork','Pictures on the overworld','A'))
+DRAWING=(('Select','Select','Drag to select part of the map','S'),('Pencil','Pencil','Paint with the chosen tile','P'),
+         ('Fill','Fill','Fill connected tiles that are the same','F'),('Eyedropper','Pick','Take a tile from the map. Right-click does this with any tool','I'),
+         ('Stamp','Stamp','Place what you copied','T'),('Move selection','Move','Drag the selected part somewhere else','M'),
+         ('Pan','Pan','Drag the view. The middle mouse button does this with any tool','H'))
+MODE_OF={tool:name for name,tool,_,_ in MODES if name!='Tiles'}|{'Rewards & encounters':'Objects'}
 
-def add_tool_buttons(w,bar):
-    w.tool_actions={};group=QActionGroup(w);group.setExclusive(True)
-    tools=[('Pencil','Pencil','Paint individual terrain cells','P'),('Fill','Fill','Fill connected matching terrain','F'),
-           ('Select','Select','Select a rectangle to copy or save as a stamp','S'),('Stamp','Stamp','Place the copied terrain pattern','T'),
-           ('Move selection','Move','Move selected terrain','M'),('Eyedropper','Pick','Pick a tile and map pass from the canvas','I'),
-           ('Pan','Pan','Drag to pan the map','H'),('Objects','Objects','Select or move NPCs, chests and encounters','O'),
-           ('Entrances','Entrances','Select an entrance marker and inspect its destination','E'),
-           ('Tile behavior','Collision','Inspect and paint terrain movement rules','C'),('Overworld routes','Routes','Select route nodes on the overworld','R'),('Artwork','Artwork','Place or drag overworld landmark artwork','A')]
-    for name,label,tip,key in tools:
-        if name in ('Objects','Pan'):bar.addSeparator()
-        action=QAction(tool_icon(name),label,w);action.setCheckable(True);action.setShortcut(key)
-        action.setToolTip(f'{tip} ({key})');action.triggered.connect(lambda checked=False,n=name:w.tool.setCurrentText(n))
-        group.addAction(action);bar.addAction(action);w.tool_actions[name]=action
-    w.tool_actions['Pencil'].setChecked(True)
-    w.tool.currentTextChanged.connect(lambda name:[a.setChecked(n==name) for n,a in w.tool_actions.items()])
-    bar.setIconSize(QSize(22,22));bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+def sync_area_choices(combo,w,label):
+    """Match a map list to the project, which can gain and lose maps. Keeps the
+    chosen map if it still exists, else follows the main window."""
+    wanted=[a.id for a in w.rom.areas];chosen=combo.currentData();combo.blockSignals(True)
+    try:
+        if [combo.itemData(i) for i in range(combo.count())]!=wanted:
+            combo.clear()
+            for a in w.rom.areas:combo.addItem(label(a),a.id)
+            combo.setCurrentIndex(combo.findData(chosen if chosen in wanted else w.area_id))
+        else:
+            for i,a in enumerate(w.rom.areas):combo.setItemText(i,label(a))
+    finally:combo.blockSignals(False)
 
-def view_controls(w,layers):
-    for checkbox in (w.backgrounds,w.sprite_art,w.hidden_sprites,w.show_connections,w.object_overlay,w.collision,w.play):
-        action=QAction(checkbox.text(),w);action.setCheckable(True);action.setChecked(checkbox.isChecked());action.setToolTip(checkbox.toolTip())
-        action.toggled.connect(checkbox.setChecked);checkbox.toggled.connect(action.setChecked);w.view_menu.addAction(action)
-    w.view_menu.addSeparator()
-    w.view_options=QDialog(w);w.view_options.setWindowTitle('Animation preview');box=QVBoxLayout(w.view_options)
-    note=QLabel('Preview frames do not execute gameplay or modify the ROM.');note.setWordWrap(True);box.addWidget(note)
-    box.addWidget(QLabel('Frame (60 Hz timeline)'));box.addWidget(w.frame)
-    reset=QPushButton('Reset to initial frame');reset.clicked.connect(lambda:w.frame.setValue(0));box.addWidget(reset)
-    w.action(w.view_menu,'Animation frame…',w.view_options.show)
-    w.action(w.view_menu,'Map details…',lambda:w.show_map_details())
-    from .map_geometry_editor import open_resize
-    w.action(w.edit_menu,'Resize map…',lambda:open_resize(w))
+def bar(w,name):
+    toolbar=QToolBar(name);toolbar.setObjectName(name);toolbar.setMovable(False)
+    toolbar.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu);w.addToolBar(toolbar);return toolbar
+
+def label(toolbar,text):
+    words=QLabel(text);words.setContentsMargins(M,0,M,0);toolbar.addWidget(words)
+
+def button(w,toolbar,text,tip,callback):
+    action=toolbar.addAction(text);action.setToolTip(tip);action.triggered.connect(lambda *_:callback());return action
+
+def choices(w,toolbar,combo,options):
+    """One button for each entry of a list that is not shown itself."""
+    combo.setParent(w);combo.hide();group=QActionGroup(w);made=[]
+    for i,(text,tip) in enumerate(options):
+        action=toolbar.addAction(text);action.setToolTip(tip);action.setCheckable(True);action.setChecked(i==combo.currentIndex())
+        action.triggered.connect(lambda checked=False,n=i:combo.setCurrentIndex(n));group.addAction(action);made.append(action)
+    combo.currentIndexChanged.connect(lambda index:made[index].setChecked(True) if 0<=index<len(made) else None)
+    return made
+
+def toggle(w,text,tip,slot,on=False,key=None):
+    action=QAction(text,w);action.setCheckable(True);action.setChecked(on);action.setToolTip(tip+(f' ({key})' if key else ''))
+    if key:action.setShortcut(key)
+    action.toggled.connect(slot);w.addAction(action);return action
+
+def main_bar(w):
+    """The mode, what is shown, and the zoom."""
+    top=bar(w,'Main');w.tool_actions={};w.mode_actions={};group=QActionGroup(w);w.last_drawing='Pencil'
+    for i,(name,tool,tip,key) in enumerate(MODES):
+        action=top.addAction(name);action.setCheckable(True);group.addAction(action);w.mode_actions[name]=action
+        # P belongs to the pencil itself. The other modes have one tool, and its letter.
+        action.setShortcuts([QKeySequence(f'F{i+1}')]+([QKeySequence(key)] if name!='Tiles' else []))
+        action.setToolTip(f'{tip} (F{i+1})');action.setData(action.toolTip())
+        action.triggered.connect(lambda checked=False,n=name,t=tool:w.tool.setCurrentText(w.last_drawing if n=='Tiles' else t))
+        w.addAction(action);w.view_menu.addAction(action)
+        if name!='Tiles':w.tool_actions[tool]=action
+    top.addSeparator();w.view_menu.addSeparator();label(top,'Show')
+    redraw=lambda *_:w.refresh_map()
+    w.backgrounds=toggle(w,'Background','Show the layer behind the map (1)',redraw,True);w.backgrounds.setShortcut('1')
+    w.sprite_art=toggle(w,'Characters','Show characters, chests and enemies (2)',redraw,True);w.sprite_art.setShortcut('2')
+    w.object_overlay=toggle(w,'Markers','Number every object, also those that are hidden now',redraw,key='3')
+    w.collision=toggle(w,'Walls','Mark tiles that block ordinary walking. Collision mode shows more',redraw,key='W')
+    w.grid=toggle(w,'Grid','Show the tile grid',w.toggle_grid,key='G')
+    w.play=toggle(w,'Animate','Play water, lights and characters',w.play_changed,key='N')
+    w.hidden_sprites=toggle(w,'Characters that are hidden now','Show objects whose story flag is off',redraw)
+    w.show_connections=toggle(w,'Entrance markers','Mark doors and exits in Entrances mode',w.connections_toggled)
+    for action in (w.backgrounds,w.sprite_art,None,w.object_overlay,w.collision,w.grid,w.play):
+        if action is None:top.addSeparator();continue
+        top.addAction(action);w.view_menu.addAction(action)
+    w.view_menu.addActions([w.hidden_sprites,w.show_connections])
+    gap=QWidget();gap.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Preferred);top.addWidget(gap)
+    w.zoom=QComboBox();w.zoom.setToolTip('Zoom (Ctrl+wheel on the map)');w.zoom.addItem('Fit',None)
+    for zoom in w.canvas.ZOOMS:w.zoom.addItem(f'{zoom*100:.0f}%',zoom)
+    w.zoom.activated.connect(lambda index:w.canvas.set_zoom(w.zoom.itemData(index)));top.addWidget(w.zoom)
+    w.canvas.zoom_changed.connect(lambda:(w.zoom.setCurrentIndex(w.zoom.findData(w.canvas.zoom)),w.before.set_zoom(w.canvas.zoom)))
+    w.addToolBarBreak()
+
+def zoom_menu(w):
+    w.view_menu.addSeparator();keys=QKeySequence.StandardKey
+    w.action(w.view_menu,'Zoom in',lambda:w.canvas.step_zoom(1),keys.ZoomIn);w.action(w.view_menu,'Zoom out',lambda:w.canvas.step_zoom(-1),keys.ZoomOut)
+    w.action(w.view_menu,'Fit the map in the window',lambda:w.canvas.set_zoom(None),'Ctrl+0')
+    from .setup_selector import focus_objects
+    w.action(w.view_menu,'Zoom to the objects',lambda:focus_objects(w));w.view_menu.addSeparator()
+    w.compare=toggle(w,'Compare with the start of the game','Show the map a second time, as it is when the game starts',w.compare_changed);w.view_menu.addAction(w.compare)
+    w.view_options=QDialog(w);w.view_options.setWindowTitle('Animation frame');box=QVBoxLayout(w.view_options)
+    note=QLabel('Show one moment of the animations. The game runs at 60 frames a second.');note.setWordWrap(True);box.addWidget(note)
+    box.addWidget(w.frame);reset=QPushButton('Back to the first frame');reset.clicked.connect(lambda:w.frame.setValue(0));box.addWidget(reset)
+    tidy(w.view_options);w.view_options.setMinimumWidth(320);w.action(w.view_menu,'Animation frame…',w.view_options.show)
+
+def tiles_bar(w):
+    tools=bar(w,'Drawing');group=QActionGroup(w)
+    for name,text,tip,key in DRAWING:
+        action=tools.addAction(text);action.setCheckable(True);action.setShortcut(key);action.setToolTip(f'{tip} ({key})')
+        action.triggered.connect(lambda checked=False,n=name:w.tool.setCurrentText(n));group.addAction(action);w.addAction(action);w.tool_actions[name]=action
+    w.tool_actions['Pencil'].setChecked(True);tools.addSeparator();label(tools,'Paint on')
+    w.target.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents);tools.addWidget(w.target)
+    w.layer_bit=toggle(w,'Upper pass','Paint with bit 7 of the map cell set. The game draws these cells in its upper pass',lambda *_:None)
+    tools.addAction(w.layer_bit);tools.addSeparator()
+    for action in (w.copy_action,w.cut_action,w.deselect_action):tools.addAction(action)
+    return tools
+
+def objects_bar(w):
+    editor=w.object_editor;tools=bar(w,'Objects')
+    choices(w,tools,editor.mode,(('Select','Click something to see it, or drag it to another tile'),('Place','Choose something on the right, then click the map to place it')))
+    tools.addSeparator()
+    editor.add=button(w,tools,'Duplicate','Add a copy of the selected object',editor.append_copy)
+    editor.remove=button(w,tools,'Remove last','Remove the last object of the list. Only the last one can go, because the game counts them',editor.remove_last)
+    tools.addSeparator()
+    from .sprite_set_editor import open_sprites
+    button(w,tools,'Sprites on this map…','Choose which sprites this map can show',lambda:open_sprites(w));return tools
+
+def entrances_bar(w):
+    from .expanded_content_editor import new_entrance
+    panel=w.connection_panel;tools=bar(w,'Entrances')
+    button(w,tools,'Add…','Add an entrance, and choose where it leads',lambda:new_entrance(w))
+    panel.move_button=tools.addAction('Move');panel.move_button.setCheckable(True);panel.move_button.toggled.connect(panel.arm_move)
+    panel.delete_button=button(w,tools,'Delete','',panel.delete_entrance);tools.addSeparator()
+    panel.destination_button=button(w,tools,'Change destination…','',panel.choose_destination)
+    panel.follow_button=button(w,tools,'Go there','Open the map that this entrance leads to',panel.follow);return tools
+
+def collision_bar(w):
+    editor=w.property_editor;tools=bar(w,'Collision')
+    choices(w,tools,editor.mode,(('Inspect','Click a tile to see its rule'),('Start here','Click where you want to start walking. The map then shows where you can go'),
+        ('Block','Paint tiles that cannot be walked on, without changing how they look'),('Copy rule','Click a tile whose rule you want elsewhere'),
+        ('Paint rule','Paint the rule that you copied')))
+    tools.addSeparator();label(tools,'Show');tools.addWidget(editor.overlay);return tools
+
+def routes_bar(w):
+    editor=w.world_editor;tools=bar(w,'Routes')
+    button(w,tools,'Add location…','Add a location to the overworld',editor.new_location)
+    editor.delete_button=button(w,tools,'Delete location','',editor.delete_location)
+    editor.name_button=button(w,tools,'Rename…','Change the name that the game shows here',editor.rename_location);tools.addSeparator()
+    editor.overlay=toggle(w,'Show paths','Draw the paths on the map',lambda *_:w.refresh_map(),True);tools.addAction(editor.overlay);return tools
+
+def artwork_bar(w):
+    editor=w.landmark_editor;tools=bar(w,'Artwork')
+    choices(w,tools,editor.mode,(('Place','Choose a picture on the right, then click the map'),('Select','Click a picture on the map, or drag it somewhere else')))
+    tools.addSeparator();button(w,tools,'Delete','Delete the selected picture',editor.remove_piece);return tools
 
 def version_name(w,area_id):
     from .map_setups import info
     return info(w.project,area_id)['name']
 
 class PanelHandle:
-    """Keep source-inspector navigation compatible with the contextual stack."""
+    """Lets other windows bring one of the right-hand panels to the front."""
     def __init__(self,w,name):self.w,self.name=w,name
     def show(self):self.w.show_panel(self.name)
     def raise_(self):self.show()
 
 def organize_panels(w):
-    root=QWidget();box=QVBoxLayout(root);w.panel_selector=QComboBox();box.addWidget(w.panel_selector)
-    w.panel_stack=QStackedWidget();box.addWidget(w.panel_stack,1)
-    specs=[('Tiles','tile_dock'),('Objects','object_dock'),('Entrances','connection_dock'),('Routes','world_dock'),('Tile behavior','property_dock'),('Rewards & encounters','content_dock')]
-    for name,attribute in specs:
-        dock=getattr(w,attribute);widget=dock.widget();widget.setParent(None);w.removeDockWidget(dock);dock.hide();dock.deleteLater()
-        w.panel_stack.addWidget(widget);w.panel_selector.addItem(name);setattr(w,attribute,PanelHandle(w,name))
-    w.inspector_dock=w.dock('Tool controls',root,Qt.DockWidgetArea.RightDockWidgetArea)
-    def show_panel(name):
-        w.panel_selector.blockSignals(True);w.panel_selector.setCurrentText(name);w.panel_selector.blockSignals(False)
-        w.panel_stack.setCurrentIndex(w.panel_selector.currentIndex());w.inspector_dock.show();w.inspector_dock.raise_()
-    w.show_panel=show_panel
-    def selected(index):
-        w.panel_stack.setCurrentIndex(index)
-        name=w.panel_selector.currentText()
-        tool={'Artwork':'Artwork','Tiles':'Pencil','Objects':'Objects','Entrances':'Entrances','Routes':'Overworld routes','Tile behavior':'Tile behavior'}.get(name)
-        if tool:w.tool.setCurrentText(tool)
-    w.panel_selector.currentIndexChanged.connect(selected)
-    old=w.state_dock;widget=old.widget();widget.setParent(None);w.removeDockWidget(old);old.hide();old.deleteLater()
-    w.state_dock=QDialog(w);w.state_dock.setWindowTitle('Map details · preview flags & source');w.state_dock.resize(900,520)
-    QVBoxLayout(w.state_dock).addWidget(widget)
-    w.resizeDocks([w.inspector_dock],[340],Qt.Orientation.Horizontal)
+    """Each mode has its own bar and its own pair of panels."""
+    from .landmark_editor import LandmarkEditor
+    w.landmark_editor=LandmarkEditor(w)
+    w.bars={'Tiles':tiles_bar(w),'Objects':objects_bar(w),'Entrances':entrances_bar(w),'Collision':collision_bar(w),'Routes':routes_bar(w),'Artwork':artwork_bar(w)}
+    w.panels={'Tiles':w.tiles_split,'Objects':w.object_editor,'Entrances':w.connection_panel,'Collision':w.property_editor,'Routes':w.world_editor,'Artwork':w.landmark_editor}
+    for panel in w.panels.values():w.panel_stack.addWidget(panel)
+    for attribute,name in (('object_dock','Objects'),('connection_dock','Entrances'),('world_dock','Routes'),('property_dock','Collision'),('content_dock','Contents')):
+        setattr(w,attribute,PanelHandle(w,name))
+    show_mode(w,'Tiles')
+
+def show_mode(w,name):
+    w.panel_stack.setCurrentWidget(w.panels[name]);w.mode_actions[name].setChecked(True)
+    for mode,tools in w.bars.items():tools.setVisible(mode==name)
+
+def splitters(w):
+    return [w.across,w.tiles_split]+[w.panels[name].split for name in ('Objects','Entrances','Collision','Routes','Artwork')]
 
 
 def ordered_map_areas(rom):

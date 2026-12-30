@@ -3,7 +3,9 @@ from .event_flags import flag_label
 import numpy as np
 from PySide6.QtCore import Qt,QSize
 from PySide6.QtGui import QIcon,QPixmap
-from PySide6.QtWidgets import QWidget,QTabWidget,QComboBox,QVBoxLayout,QHBoxLayout,QLabel,QListWidget,QListWidgetItem,QSpinBox,QFormLayout,QPushButton
+from PySide6.QtWidgets import QWidget,QTabWidget,QComboBox,QVBoxLayout,QListWidget,QListWidgetItem,QSpinBox,QPushButton
+from .panels import HexBox,Page,flag_text,form,heading,hint,row,stacked
+from .ui_kit import set_margins
 from .landmarks import records,COUNT,BASE
 from .expanded_content_editor import commit
 from .render import qimage
@@ -11,12 +13,11 @@ from .world import position
 
 class LandmarkEditor(QWidget):
  def __init__(self,w):
-  super().__init__(w);self.w=w;self.drag_index=None;self.drop=None;self.setWindowTitle('Overworld artwork')
-  box=QVBoxLayout(self);note=QLabel('Choose artwork below, then click the map to place it. Select / move lets you click and drag existing artwork. Right-click picks an existing piece. Escape cancels the preview. Artwork does not move routes or entrances.');note.setWordWrap(True);box.addWidget(note)
-  self.mode=QComboBox();self.mode.addItems(["Paint artwork","Select / move"]);box.addWidget(self.mode)
-  tabs=QTabWidget();box.addWidget(tabs,1);self.palette=QListWidget();self.palette.setViewMode(QListWidget.ViewMode.IconMode);self.palette.setIconSize(QSize(48,48));self.palette.setGridSize(QSize(78,76));tabs.addTab(self.palette,"Palette")
+  super().__init__(w);self.w=w;self.drag_index=None;self.drop=None
+  self.mode=QComboBox();self.mode.addItems(['Place','Select'])
+  tabs=QTabWidget();self.palette=QListWidget();self.palette.setObjectName('tiles');self.palette.setViewMode(QListWidget.ViewMode.IconMode);self.palette.setIconSize(QSize(48,48));self.palette.setGridSize(QSize(56,56));tabs.addTab(self.palette,'Pictures')
   self.palette.setResizeMode(QListWidget.ResizeMode.Adjust);self.palette.setMovement(QListWidget.Movement.Static);self.palette.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-  self.pieces=QListWidget();self.pieces.setIconSize(QSize(32,32));tabs.addTab(self.pieces,"Placed artwork")
+  self.pieces=QListWidget();self.pieces.setIconSize(QSize(24,24));tabs.addTab(self.pieces,'On the map');self.tabs=tabs
   self.assets=sorted({(r[3],r[4]) for r in (*records(w.project),*(w.rom.data[BASE+i*5:BASE+i*5+5] for i in range(COUNT)))});self.icons={}
   tiles,colors=w.renderer.sprites.world_set()
   for tile,attr in self.assets:
@@ -28,29 +29,35 @@ class LandmarkEditor(QWidget):
     if attr&128:pixels=pixels[::-1,:]
     w.renderer.sprites.paint_tile(rgba,pixels,colors[(attr>>1)&7],dx*8,dy*8)
    icon=QIcon(QPixmap.fromImage(qimage(rgba)).scaled(48,48));self.icons[tile,attr]=icon
-   item=QListWidgetItem(icon,f'{tile:02X} / {attr:02X}');item.setToolTip(f'Sprite tile ${tile:02X}, attributes ${attr:02X}');self.palette.addItem(item)
-  advanced=QWidget();form=QFormLayout(advanced);toggle=QPushButton("Precise coordinates / visibility…");toggle.setCheckable(True);toggle.toggled.connect(advanced.setVisible);box.addWidget(toggle);box.addWidget(advanced);advanced.hide();self.x=QSpinBox();self.x.setRange(0,63);self.y=QSpinBox();self.y.setRange(0,47);self.flag=QSpinBox();self.flag.setRange(0,255);self.flag.setDisplayIntegerBase(16);self.flag.setPrefix('$')
-  for label,field in [('X',self.x),('Y',self.y),('Visibility flag',self.flag)]:form.addRow(label,field)
-  buttons=QVBoxLayout();form.addRow(buttons)
-  for text,callback in [('Coordinates from selected route node',self.at_node),('Place artwork',self.place),('Update selected piece',self.update_piece),('Remove selected piece',self.remove_piece)]:
-   b=QPushButton(text);b.clicked.connect(callback);buttons.addWidget(b)
-  self.feedback=QLabel();self.feedback.setWordWrap(True);box.addWidget(self.feedback)
+   item=QListWidgetItem(icon,'');item.setToolTip(f'Sprite tile ${tile:02X}, attributes ${attr:02X}');self.palette.addItem(item)
+  page=Page();box=page.box;self.title=heading();box.addWidget(self.title);self.feedback=hint();box.addWidget(self.feedback)
+  fields=form();box.addLayout(fields);self.x=QSpinBox();self.x.setRange(0,63);self.y=QSpinBox();self.y.setRange(0,47);self.flag=HexBox();self.flag.setRange(0,255)
+  fields.addRow('Position',row(self.x,self.y));fields.addRow('Shown while',self.flag);self.flag_name=hint();fields.addRow('',self.flag_name)
+  self.flag.valueChanged.connect(lambda v:self.flag_name.setText(flag_text(v) if v else 'Always'));self.flag_name.setText('Always')
+  self.update_button=QPushButton('Apply to the selected picture');self.update_button.clicked.connect(self.update_piece)
+  self.place_button=QPushButton('Place a new one here');self.place_button.clicked.connect(self.place)
+  node=QPushButton('Use the position of the selected location');node.setToolTip('The location that is selected in Routes');node.clicked.connect(self.at_node)
+  for b in (self.update_button,self.place_button,node):box.addWidget(b)
+  self.split=stacked(tabs,page,(480,320));set_margins(QVBoxLayout(self),0,0).addWidget(self.split)
   self.palette.itemClicked.connect(lambda *_:self.mode.setCurrentIndex(0));self.pieces.itemClicked.connect(lambda *_:self.mode.setCurrentIndex(1))
   self.pieces.currentRowChanged.connect(self.selected);self.palette.setCurrentRow(0);self.refresh();self.at_node()
   w.stack.indexChanged.connect(self.refresh)
  def refresh(self,*_):
   before=self.pieces.currentRow();self.pieces.blockSignals(True);self.pieces.clear()
   for i,(y,x,flag,tile,attr) in enumerate(records(self.w.project)):
-   self.pieces.addItem(QListWidgetItem(self.icons.get((tile,attr),QIcon()),f'{i+1} · ({x}, {y}) · '+('Always visible' if not flag else flag_label(flag))))
+   self.pieces.addItem(QListWidgetItem(self.icons.get((tile,attr),QIcon()),f'{x}, {y} · '+('Always' if not flag else flag_label(flag))))
   self.pieces.setCurrentRow(min(before,self.pieces.count()-1));self.pieces.blockSignals(False)
-  self.feedback.setText(f'{self.pieces.count()} pieces. Additional pieces require expanded export. No screen region may contain more than 64 pieces, counting all states.')
+  self.feedback.setText(f'{self.pieces.count()} pictures on the overworld. At most 64 fit on one screen.');self.show_title()
+ def show_title(self):
+  i=self.pieces.currentRow();self.title.setText(f'Picture {i+1}' if i>=0 else 'No picture selected');self.update_button.setEnabled(i>=0)
  def selected(self,i):
+  self.show_title()
   if i<0:return
   y,x,flag,tile,attr=records(self.w.project)[i];self.x.setValue(x);self.y.setValue(y);self.flag.setValue(flag)
   self.palette.setCurrentRow(self.assets.index((tile,attr)))
  def at_node(self):
   x,y=position(self.w.project,self.w.world_editor.node.value());self.x.setValue(x);self.y.setValue(y)
-  self.feedback.setText(f"Using route node ${self.w.world_editor.node.value():02X} at ({x}, {y}). Click a node with Routes to select it, or paint directly with Artwork.")
+  self.feedback.setText(f"This is where the selected location is: {x}, {y}.")
  def raw(self):
   tile,attr=self.assets[self.palette.currentRow()];return bytes((self.y.value(),self.x.value(),self.flag.value(),tile,attr))
  def apply_records(self,rows,label):
@@ -58,7 +65,7 @@ class LandmarkEditor(QWidget):
  def place(self):
   rows=list(records(self.w.project))
   if len(rows)>=COUNT and not self.w.project.expanded:
-   self.feedback.setText('Enable 1 MiB export in File → ROM expansion to add more pieces.');return
+   self.feedback.setText('More pictures need the 1 MiB ROM size (File, ROM size).');return
   rows.append(self.raw());self.apply_records(rows,'Place overworld artwork')
  def update_piece(self):
   i=self.pieces.currentRow()
@@ -95,10 +102,5 @@ class LandmarkEditor(QWidget):
   self.w.canvas.art_preview=None;self.w.canvas.viewport().update()
 
 def open_landmarks(w):
- if not hasattr(w,'landmark_editor'):
-  w.landmark_editor=LandmarkEditor(w)
-  w.panel_stack.addWidget(w.landmark_editor);w.panel_selector.addItem('Artwork')
- w.landmark_editor.refresh()
  if w.tool.currentText()!='Artwork':w.tool.setCurrentText('Artwork')
- w.show_panel('Artwork')
 

@@ -31,7 +31,7 @@ class FlagBrowser(QDialog):
         self.tree.itemDoubleClicked.connect(self.visit);self.tree.itemSelectionChanged.connect(self.select)
         self.open_button=QPushButton('Open selected source');self.open_button.clicked.connect(lambda:self.visit(self.tree.currentItem()));box.addWidget(self.open_button)
         technical=QCheckBox('Show technical source locations');technical.toggled.connect(lambda checked:self.tree.setColumnHidden(2,not checked));box.addWidget(technical)
-        coverage=QPushButton('Audit coverage & unresolved references…');coverage.clicked.connect(self.show_coverage);box.addWidget(coverage)
+        coverage=QPushButton('Audit coverage && unresolved references…');coverage.clicked.connect(self.show_coverage);box.addWidget(coverage)
         self.filter();self.tree.setCurrentItem(self.groups[1])
 
     def filter(self,*_):
@@ -70,7 +70,7 @@ class FlagBrowser(QDialog):
     def show_coverage(self):
         self.coverage=QDialog(self);self.coverage.setWindowTitle('Flag audit coverage — read-only');self.coverage.resize(820,600)
         box=QVBoxLayout(self.coverage);text=QTextBrowser();box.addWidget(text)
-        text.setPlainText('AUDIT SCOPE\n\n'+'\n\n'.join(self.audit.notes)+'\n\nRUNTIME-INDEXED NATIVE CALLERS\n\n'+'\n'.join(f'{c["action"]} at CPU ${c["address"]:06X}: '+c['explanation'] for c in self.audit.unresolved))
+        text.setPlainText('AUDIT SCOPE\n\n'+'\n\n'.join(self.audit.notes)+'\n\nRUNTIME-INDEXED NATIVE CALLERS\n\n'+'\n'.join(f'{c["action"]} at CPU ${self.browser.window.project.base_rom.at(c["address"]):06X}: '+c['explanation'] for c in self.audit.unresolved))
         self.coverage.show()
 
     def visit(self,item,*_):

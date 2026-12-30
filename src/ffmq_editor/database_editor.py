@@ -3,15 +3,18 @@
     Some stuff is still read only or not here yet, but the goal is to be able to edit everything in the game database.
 
 """
+from .ui_kit import mark
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,QListWidget,QComboBox,QPushButton,QScrollArea,QFormLayout,QSpinBox,QGroupBox,QSplitter,QMessageBox)
-from .database import CATEGORIES,fields,title,proposed_changes
+from .database import CATEGORIES,ACTION_COUNT,fields,title,action_title,proposed_changes
+
+ELSEWHERE={'layout','change','properties','coordinate','destination','object','extra_object','object_count','terrain_graphic','metatile_graphics','metatile_attributes','palette','battle_graphic','world_route','world_gate','world_node','world_action'}
 
 class GameDatabaseWindow(QMainWindow):
     def __init__(self,main_window):
-        super().__init__(main_window);self.main_window=main_window;self.loading=False;self.controls=[];self.original={};self.snapshot_project=None;self.current_index=-1;self.current_category=''
-        self.setWindowTitle('MysticForge — Game database');self.resize(1050,760)
+        super().__init__(main_window);self.main_window=main_window;self.loading=False;self.controls=[];self.original={};self.snapshot_project=None;self.current_index=-1;self.current_category='';self.seen=None
+        self.setWindowTitle('MysticForge — Game database');self.setMinimumSize(760,480);self.resize(1050,760)
         root=QWidget();self.setCentralWidget(root);box=QVBoxLayout(root)
         top=QHBoxLayout();top.addWidget(QLabel('Database'));self.category=QComboBox();self.category.addItems(CATEGORIES);top.addWidget(self.category,1)
         undo=QPushButton('Undo');redo=QPushButton('Redo');top.addWidget(undo);top.addWidget(redo);undo.clicked.connect(main_window.stack.undo);redo.clicked.connect(main_window.stack.redo);box.addLayout(top)
@@ -47,7 +50,7 @@ class GameDatabaseWindow(QMainWindow):
         self.current_category=category;self.current_index=-1;self.controls=[]
         self.records.blockSignals(True);self.records.clear()
         for i in range(CATEGORIES[category]):self.records.addItem(f'${i:02X} · {title(self.project,category,i)}')
-        self.records.setCurrentRow(0);self.records.blockSignals(False);self.load_record(0);self.filter_records()
+        self.records.setCurrentRow(0);self.records.blockSignals(False);self.load_record(0);self.filter_records();self.seen=self.facts()
     def filter_records(self,*_):
         query=self.search.text().casefold()
         for i in range(self.records.count()):self.records.item(i).setHidden(query not in self.records.item(i).text().casefold())
@@ -60,7 +63,7 @@ class GameDatabaseWindow(QMainWindow):
         self.loading=True;self.controls=[];self.current_index=index;self.snapshot_project=self.project
         fs=fields(self.current_category,index);self.original={f.kind:self.project.fixed(f.kind,index) for f in fs}
         root=QWidget();box=QVBoxLayout(root);groups={}
-        heading=QLabel(title(self.project,self.current_category,index));heading.setObjectName('heading');box.addWidget(heading)
+        heading=QLabel(title(self.project,self.current_category,index));mark(heading,role='heading');box.addWidget(heading)
         for field in fs:
             if field.group not in groups:
                 group=QGroupBox(field.group);outer=QVBoxLayout(group);body=QWidget();form=QFormLayout(body);outer.addWidget(body);form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow);groups[field.group]=form;box.addWidget(group)
@@ -72,7 +75,7 @@ class GameDatabaseWindow(QMainWindow):
             elif field.choices:
                 widget=QComboBox()
                 for v,label in field.choices:
-                    if field.kind=='monster_attacks' and 1<=field.offset<=6 and v<169:label=f'${v:02X} · {title(self.project,"Attacks & spells",v)}'
+                    if field.kind=='monster_attacks' and 1<=field.offset<=6 and v<ACTION_COUNT:label=f'${v:02X} · {action_title(self.project,v)}'
                     widget.addItem(label,v)
                 idx=widget.findData(value)
                 if idx<0:widget.addItem(f'Unknown ${value:X} — preserved',value);idx=widget.count()-1
@@ -102,7 +105,8 @@ class GameDatabaseWindow(QMainWindow):
         message='Edits apply to this project and exported ROM copies. Unknown fields are read-only; unedited bytes are preserved.'
         if self.current_category=='Character templates':message+=' These are initialization templates, not current characters or save data; the engine may recalculate effective stats.'
         if self.current_category=='Battlefield rewards':message+=' Amounts are stored units, not a promised displayed payout. Item payloads use item IDs $00–$3F.'
-        if self.current_category=='Monsters' and index>=79:message+=' This extra statistics slot has no separate name. Dark King phase scripts may override its stored attack list.'
+        if self.current_category=='Monsters' and index>=81:message+=' This extra statistics slot has no separate name.'
+        if self.current_category=='Monsters' and index>=80:message+=' Dark King phase scripts may override its stored attack list.'
         self.notice.setText(message);self.feedback.setText('No unapplied changes');self.apply_button.setEnabled(False);self.loading=False
     def mark_dirty(self,*_):
         if self.loading:return
@@ -120,16 +124,21 @@ class GameDatabaseWindow(QMainWindow):
                     if k==kind:raw[i]=value
                 validate_record(self.project,kind,self.current_index,bytes(raw))
             self.loading=True
-            self.main_window.commit_changes(diff,f'Edit {self.current_category}: {title(self.project,self.current_category,self.current_index)}')
+            if not self.main_window.commit_changes(diff,f'Edit {self.current_category}: {title(self.project,self.current_category,self.current_index)}'):return False
             self.load_record(self.current_index);self.refresh_names();self.feedback.setText(f'Applied {len(diff)} byte change(s)' if diff else 'No changes to apply');return True
         except ValueError as error:self.feedback.setText(str(error));return False
         finally:self.loading=False
+    def facts(self):
+        """The edits that this window shows. Painting on a map is none of them."""
+        return self.project,{k:v for k,v in self.project.edits.items() if k[0] not in ELSEWHERE}
     def refresh_names(self):
+        self.seen=self.facts()
         self.records.blockSignals(True)
         for i in range(self.records.count()):self.records.item(i).setText(f'${i:02X} · {title(self.project,self.current_category,i)}')
         self.records.blockSignals(False);self.filter_records()
     def project_changed(self):
         if self.loading:return
+        if self.seen==self.facts():return
         if self.dirty():self.feedback.setText('Project changed. Apply checks for conflicts; Reload discards unapplied fields.');return
         self.load_record(self.current_index);self.refresh_names()
     def reload(self):

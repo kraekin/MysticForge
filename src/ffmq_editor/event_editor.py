@@ -1,11 +1,10 @@
 """Guarded dialogue and existing event-parameter editor."""
-import re
+from .ui_kit import mark
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,
     QSplitter,QWidget,QListWidget,QPlainTextEdit,QComboBox,QSpinBox,QMessageBox,QApplication)
 from .event_editing import (segments_for,tokens,encode_text,change,replacement,event_rom,
                            NAME_OPS,SPECIAL)
-from .events import inline_name
 from .event_flags import flag_label
 
 class EventEditor(QDialog):
@@ -13,7 +12,7 @@ class EventEditor(QDialog):
         super().__init__(window);self.window=window;self.project=window.project;self.entry=entry;self.extent=extent;self.current=None;self.loading=False
         self.setWindowTitle(f'MysticForge — Edit event ${entry:06X}');self.resize(1080,760)
         box=QVBoxLayout(self)
-        heading=QLabel('Hill of Destiny — opening scene' if entry==0x03f862 else 'Shared dialogue / scene actions');heading.setStyleSheet('font-size:22px;font-weight:bold');box.addWidget(heading)
+        heading=QLabel('Hill of Destiny — opening scene' if entry==self.project.base_rom.at(0x03f862) else 'Shared dialogue / scene actions');mark(heading,role='heading');box.addWidget(heading)
         note=QLabel('Changes apply to this shared event everywhere it is used. Text stays inside its original byte span. Verified movement groups expose direction and distance controls. Calls, branch destinations, page/window commands and shared dictionary definitions are preserved. Apply changes to the project, then export a ROM copy or patch.');note.setWordWrap(True);box.addWidget(note)
         split=QSplitter();box.addWidget(split,1)
         left=QWidget();layout=QVBoxLayout(left);split.addWidget(left)
@@ -28,7 +27,7 @@ class EventEditor(QDialog):
         refs=QPushButton('Show who uses this event…');refs.clicked.connect(self.references);layout.addWidget(refs)
         right=QWidget();form=QVBoxLayout(right);split.addWidget(right);split.setSizes([350,730])
         self.heading=QLabel();self.heading.setWordWrap(True);form.addWidget(self.heading)
-        self.text=QPlainTextEdit();self.text.setPlaceholderText('Type dialogue here. Use Enter for a line break.');self.text.setStyleSheet('font-size:16px');form.addWidget(self.text,1)
+        self.text=QPlainTextEdit();self.text.setPlaceholderText('Type dialogue here. Use Enter for a line break.');form.addWidget(self.text,1)
         row=QHBoxLayout();form.addLayout(row)
         from .dialogue_tokens import add_token_picker
         self.token,self.insert=add_token_picker(row,self.text,self.project.base_rom)
@@ -116,8 +115,8 @@ class EventEditor(QDialog):
                 used=len(s.raw) if self.value()==tokens(self.project.base_rom,s.raw) else len(encode_text(self.project.base_rom,self.value()))
                 self.budget.setText(f'Text budget: {used} / {len(s.raw)} compressed bytes · {len(s.raw)-used} available. Shorter text is padded with invisible no-op commands.')
             else:self.budget.setText('Fixed-size parameter edit · no event addresses move.')
-            self.budget.setStyleSheet('color:#a6d5b5');self.apply_button.setEnabled(self.dirty())
-        except ValueError as error:self.budget.setText(str(error));self.budget.setStyleSheet('color:#f4b1a7');self.apply_button.setEnabled(False)
+            mark(self.budget,role='hint');self.apply_button.setEnabled(self.dirty())
+        except ValueError as error:self.budget.setText(str(error));mark(self.budget,role='error');self.apply_button.setEnabled(False)
         self.revert.setEnabled(self.dirty());self.original.setEnabled(self.current.address in self.project.event_edits)
 
     def apply(self):
@@ -136,7 +135,7 @@ class EventEditor(QDialog):
         from .dialogue_preview import DialoguePreview
         from .dialogue_tokens import preview_text
         text=preview_text(self.project.base_rom,self.text.toPlainText())
-        self.preview_dialog=DialoguePreview(self,text);self.preview_dialog.show()
+        self.preview_dialog=DialoguePreview(self,text,self.project.base_rom);self.preview_dialog.show()
 
     def references(self):
         from .event_catalog import EventCatalog
@@ -168,14 +167,10 @@ class EventEditor(QDialog):
 
 def show_editor(window,entry,extent=None,address=None):
     entries=getattr(event_rom(window.project),'private_npc_entries',{})
-    ident=next((i for i,a in entries.items() if a==entry),None)
-    if ident is not None:
-        owners=[(a.id,i) for a in window.project.rom.areas for i,o in enumerate(window.project.objects(a.id)) if o[1]==ident and (o[5]>>3)&3==0]
-        if len(owners)==1:
-            from .private_dialogue_editor import show_dialogue
-            show_dialogue(window,*owners[0])
-        else:window.error('This conversation has multiple object references. Select the NPC to change, then use Customize NPC dialogue (or Edit NPC dialogue) in the Object editor.')
-        return
+    key=next((k for k,a in entries.items() if a==entry),None)
+    if key is not None:
+        from .event_window import show_events
+        show_events(window,('own',*divmod(key,256)));return
     QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
     try:dialog=EventEditor(window,entry,extent)
     except (ValueError,IndexError) as error:window.error(error);return

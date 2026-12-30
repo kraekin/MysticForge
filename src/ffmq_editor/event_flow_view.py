@@ -39,6 +39,13 @@ class EventFlowView(QWidget):
         item=self.tree.currentItem()
         context=item.data(0,Qt.ItemDataRole.UserRole+8) if item else None
         entry,extent=context if context is not None else (self.entry,self.extent)
+        from .event_tree import scan
+        from .rom import FormatError
+        try:whole=extent is None and self.window.project.expanded and bool(scan(self.window.project.base_rom,entry))
+        except FormatError:whole=False
+        if whole:
+            from .event_window import show_events
+            show_events(self.window,('event',entry));return
         address=item.data(0,Qt.ItemDataRole.UserRole+9) if item else None
         show_editor(self.window,entry,extent,address)
         self.populate()
@@ -107,7 +114,7 @@ class EventFlowView(QWidget):
                 dialogues+=1
                 item=QTreeWidgetItem(['','Dialogue\n\n'+row.text.strip(),''])
                 item.setData(0,Qt.ItemDataRole.UserRole+7,row.text)
-                item.setBackground(1,QBrush(QColor('#293e4b')))
+                item.setBackground(1,QBrush(QColor('#2b2f35')))
                 font=item.font(1);font.setPointSize(11);item.setFont(1,font)
                 item.setToolTip(1,'Combined text, shared fragments and fixed ROM name references. Names reflect this ROM, not a running save. Technical details shows the original instructions. Unknown glyphs retain their hex code.')
             else:
@@ -123,7 +130,7 @@ class EventFlowView(QWidget):
                     link.setData(0,Qt.ItemDataRole.UserRole+3,ancestry)
                     link.setToolTip(1,f'Event ${target:06X}. Expands here without leaving the caller. Runtime object slots depend on the active scene.')
                     link.addChild(QTreeWidgetItem(['','Expand to inspect this event','']))
-                    link.setForeground(1,QBrush(QColor('#91cfe9')))
+                    link.setForeground(1,QBrush(QColor('#8ab4ff')))
                 if row.raw and row.raw[0]==0x2c and len(row.raw)==3 and row.raw[2]<0x80:
                     target=self.window.connections.destination(row.raw[2],row.raw[1])
                     if target:
@@ -222,7 +229,7 @@ class EventFlowView(QWidget):
         from .dialogue_preview import DialoguePreview
         item=self.tree.currentItem();text=item.data(0,Qt.ItemDataRole.UserRole+7) if item else None
         if text is not None:
-            self.dialogue_preview=DialoguePreview(self,text);self.dialogue_preview.show()
+            self.dialogue_preview=DialoguePreview(self,text,self.window.project.base_rom if hasattr(self.window,'project') else self.window.rom);self.dialogue_preview.show()
 
     def show_glyphs(self):
         from .dialogue_preview import GlyphViewer

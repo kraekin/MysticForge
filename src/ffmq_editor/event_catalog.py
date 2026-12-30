@@ -43,9 +43,11 @@ class EventCatalog:
             record=self.records[key]
             if alias:record.aliases.add(alias)
             if ref:record.references.add(ref)
-        for i in [*range(124),*getattr(rom,"private_npc_entries",{})]:
+        for i in range(124):
             address=npc_entry(rom,i)
             if address is not None:add(address,f'NPC ${i:02X}')
+        from .private_dialogue import key_label
+        for key,address in getattr(rom,"private_npc_entries",{}).items():add(address,key_label(key))
         for i in range(80):add(world_entry(rom,i),f'World / cutscene ${i:02X}')
         for i,(address,extent) in enumerate(fragments(rom)):add(address,f'Text fragment ${i:02X}',extent=extent)
         add(0x038686,'Shared chest interaction')
@@ -55,7 +57,7 @@ class EventCatalog:
         for area in rom.areas:
             for index,obj in enumerate(project.objects(area.id)):
                 kind=(obj[5]>>3)&3
-                address=npc_entry(rom,obj[1]) if kind==0 else 0x038686 if kind==2 and obj[1]<251 else None
+                address=npc_entry(rom,obj[1],area.id) if kind==0 else 0x038686 if kind==2 and obj[1]<251 else None
                 if address is not None:
                     add(address,ref=Reference('Object',f'{area.name} · area ${area.id:02X}, object ${index:02X}',(area.id,index)))
         # Ordinary terrain entrances dispatch native transitions, not event IDs.

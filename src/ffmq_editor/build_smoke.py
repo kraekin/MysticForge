@@ -1,5 +1,5 @@
 """Explicit packaged-build smoke test; never modifies the supplied ROM."""
-import json,tempfile,sys
+import json,tempfile
 from pathlib import Path
 
 def run(rom_path,report_path):

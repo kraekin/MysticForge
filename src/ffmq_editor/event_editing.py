@@ -10,18 +10,21 @@ from dataclasses import dataclass
 import re
 from hashlib import sha256
 from .events import decode, fragments, npc_entry, world_entry, text_fragment
-from .rom import pc, read, FormatError, BASE_SHA256
+from .rom import pc, read, FormatError
 
 NAME_OPS = {'Character':(0x1d,9), 'Item':(0x1e,224), 'Location':(0x1f,37), 'Enemy':(0x20,81)}
 SPECIAL = {'[Hero name]':bytes.fromhex('0518001008'),
            '[Companion name]':bytes.fromhex('0518801008'),
            '[Number]':bytes.fromhex('0518660008'),
-           '[Spacing]':b'\x03', '[Line break or space]':b'\x06'}
+           '[Spacing]':b'\x03', '[Line break or space]':b'\x06', '[Next page]':b'\x30'}
+PAGE='[Next page]'
 GLYPHS = {text_fragment(bytes([b])):bytes([b]) for b in range(0x90,0x100)
           if not text_fragment(bytes([b])).startswith('[')}
 
-def tokens(rom, raw, seen=frozenset()):
-    """Readable source with explicit runtime inserts; None means executable code."""
+def tokens(rom, raw, seen=frozenset(), pages=False):
+    """Readable source with explicit runtime inserts; None means executable code.
+
+    With pages, going on to the next page counts as text. It is on a line of its own."""
     result=[];i=0;dictionary=fragments(rom)
     while i<len(raw):
         b=raw[i];i+=1
@@ -31,6 +34,7 @@ def tokens(rom, raw, seen=frozenset()):
         elif b==3:result.append('[Spacing]')
         elif b==4:pass  # Verified no-op; padding is never displayed.
         elif b==6:result.append('[Line break or space]')
+        elif b==8 and pages and raw[i:i+2]==b'\x0e\xa8':result.append('\n'+PAGE+'\n');i+=2
         elif b in (0x1d,0x1e,0x1f,0x20):
             name,(_,count)=next((n,v) for n,v in NAME_OPS.items() if v[0]==b)
             if i==len(raw) or raw[i]>=count:return None
@@ -43,15 +47,22 @@ def tokens(rom, raw, seen=frozenset()):
             else:return None
         elif 0x30<=b<0x7f:
             if b in seen:return None
-            at,n=dictionary[b-0x30];part=tokens(rom,read(rom.data,pc(at),n),seen|{b})
+            at,n=dictionary[b-0x30];part=tokens(rom,read(rom.data,pc(at),n),seen|{b},pages)
             if part is None:return None
             result.append(part)
         else:return None
     return ''.join(result)
 
 def atomize(text):
-    parts=re.findall(r'\[[^\]\n]*\]|.',text.replace('\r\n','\n'),re.DOTALL)
-    if ''.join(parts)!=text.replace('\r\n','\n'):raise FormatError('Invalid text token')
+    text=text.replace('\r\n','\n')
+    parts=re.findall(r'\n?\[Next page\]\n?|\[[^\]\n]*\]|.',text,re.DOTALL)
+    if ''.join(parts)!=text:raise FormatError('Invalid text token')
+    parts=[PAGE if PAGE in part else part for part in parts]
+    # The game font has one apostrophe and curly double quotes. Accept the
+    # characters a keyboard or a word processor produces.
+    for i,part in enumerate(parts):
+        if part in ('’','‘'):parts[i]="'"
+        elif part=='"':parts[i]='“' if i==0 or parts[i-1] in (' ','\n','“','-','…') else '”'
     return tuple(parts)
 
 def atom_bytes(atom):
@@ -64,9 +75,16 @@ def atom_bytes(atom):
         if name=='Glyph' and 0x80<=index<=255:return bytes([index])
         if name=='Draw glyph' and 0x80<=index<=255:return bytes([5,0x75,index])
         if name in NAME_OPS and index<NAME_OPS[name][1]:return bytes([NAME_OPS[name][0],index])
-    raise FormatError(f'Unsupported character or token: {atom!r}. Use the token picker or game glyph reference.')
+    raise FormatError(f'The game does not know {atom}. Names and signs that it has are under Insert.' if len(atom)>1 else f'The game has no letter or sign “{atom}”. Change or remove it.')
 
 def encode_text(rom,text):
+    cache=rom.__dict__.setdefault('_encoded_text',{});key=(id(rom.data),text)
+    if key not in cache:
+        if len(cache)>2000:cache.clear()
+        cache[key]=_encode_text(rom,text)
+    return cache[key]
+
+def _encode_text(rom,text):
     if len(text)>8192:raise FormatError('Dialogue segment exceeds 8,192 characters')
     atoms=atomize(text)
     # Validate before dictionary matching; arbitrary command bytes cannot be typed.
@@ -77,7 +95,7 @@ def encode_text(rom,text):
         # Match source tokens, not flattened display text: formatting and name
         # helpers must remain exactly the same operations after compression.
         raw=read(rom.data,pc(at),n)
-        source=tokens(rom,raw)
+        source=tokens(rom,raw,pages=True)
         if source:options.append((atomize(source),bytes([index+0x30])))
     best=[None]*(len(atoms)+1);best[-1]=b''
     for i in range(len(atoms)-1,-1,-1):
@@ -138,9 +156,10 @@ class EditIndex:
         for a,choices in variants.items():
             for raw in choices:
                 for byte in range(a,a+len(raw)):owners.setdefault(byte,set()).add(a)
+        shared=range(rom.at(0x03ba86),rom.at(0x03bbd2))
         def eligible(row):
             a=row.address
-            return (row.complete and not 0x03ba86<=a<0x03bbd2 and
+            return (row.complete and a not in shared and
                     all(len(owners[b])==1 for b in range(a,a+len(row.raw))) and
                     not any(t in incoming for t in range(a+1,a+len(row.raw))))
         group=[]
@@ -162,26 +181,30 @@ class EditIndex:
                 if field:self.segments[a]=Segment(a,row.raw,'parameter',row.description,field[1],field[2],field[3])
         flush()
 
+def pristine(rom):return sha256(rom.data).hexdigest()==rom.release.sha256
+
 def index(project):
     base=project.base_rom;cached=getattr(base,'_event_edit_index',None)
-    if sha256(base.data).hexdigest()!=BASE_SHA256:raise FormatError('Event editing requires the verified original USA v1.0 base ROM')
     if cached is None or cached[0] is not base.data:
+        if not pristine(base):raise FormatError('Event editing requires the verified original base ROM')
         cached=(base.data,EditIndex(base));base._event_edit_index=cached
     return cached[1]
 
 def event_rom(project):
-    if not project.event_edits and not project.private_dialogues and not project.story_scene:return project.rom
-    signature=(id(project.rom),tuple((a,r['bytes']) for a,r in sorted(project.event_edits.items())),json.dumps(project.private_dialogues,sort_keys=True),json.dumps(project.story_scene,sort_keys=True))
+    if not project.event_edits and not project.private_dialogues and not project.story_scene and not project.rebuilt_events:return project.rom
+    signature=(id(project.rom),tuple((a,r['bytes']) for a,r in sorted(project.event_edits.items())),json.dumps(project.private_dialogues,sort_keys=True),json.dumps(project.story_scene,sort_keys=True),json.dumps(project.rebuilt_events,sort_keys=True))
     cached=getattr(project,'_event_overlay',None)
     if cached is not None and cached[0]==signature:return cached[1]
     result=copy(project.rom);data=bytearray(result.data)
     for at,record in project.event_edits.items():
         raw=bytes.fromhex(record['bytes']);data[pc(at):pc(at)+len(raw)]=raw
-    if project.private_dialogues:
+    if project.private_dialogues or project.rebuilt_events:
         from .private_dialogue import plan
         entries,writes=plan(project);result.private_npc_entries=entries
         data.extend(b'\xff'*(0x100000-len(data)))
         for at,raw,_ in writes:data[at:at+len(raw)]=raw
+        from .event_tree import redirects
+        result.event_redirects=redirects(writes)
     if project.story_scene:
         from .story_scenes import writes
         data.extend(b'\xff'*(0x100000-len(data)))
@@ -196,8 +219,8 @@ def replacement(project,segment,value):
     if segment.kind=='field':
         from .scene_commands import replace
         if project.story_scene:
-            from .story_scenes import ENTRY,RETURN,ORIGINAL
-            if segment.address<ENTRY+len(ORIGINAL) and segment.address+len(segment.raw)>ENTRY or segment.address<RETURN+3 and segment.address+len(segment.raw)>RETURN:raise FormatError('Use Kaeli’s axe scene editor for this overridden movement.')
+            from .story_scenes import protected
+            if protected(project,segment.address,segment.address+len(segment.raw)):raise FormatError('This project has its own walking routes for Kaeli’s axe scene, which replace this movement. Open the scene in Events and choose More, Back to the original event, to change it here.')
         return replace(project,segment.raw,value)
     if segment.kind=='text':
         if not isinstance(value,str):raise FormatError('Dialogue must be text')
@@ -218,7 +241,7 @@ def change(project,address,value):
 def validate(project):
     if not isinstance(project.event_edits,dict):raise FormatError('Invalid event edits')
     if not project.event_edits:return
-    if sha256(project.rom.data).hexdigest()!=BASE_SHA256:raise FormatError('Original ROM bytes changed; refusing event export')
+    if not pristine(project.rom):raise FormatError('Original ROM bytes changed; refusing event export')
     segments=index(project).segments
     for address,record in project.event_edits.items():
         if type(address) is not int or address not in segments or not isinstance(record,dict) or set(record)!={'value','bytes'}:raise FormatError('Invalid event edit record')

@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 import hashlib
 
-BASE_SHA256 = "6151389f33ce2e53db3cd99592440c0020f5f4668f581ce3bd615bc92077f255"
+from .versions import release_of
+
 LAYOUT_NAMES = (
     "Overworld", "Unknown layout 01", "Foresta", "Aquaria", "Windia", "Fireburg",
     "Hill of Destiny", "Level / Alive Forest", "Wintry Cave", "Mine exterior",
@@ -84,38 +85,32 @@ def encode_map(cells: bytes) -> bytes:
     """
     size=len(cells)
     if size>0x4000:raise FormatError("Layout is too large")
-    matches=[(0,0)]*size
-    positions={}
-    for pos in range(size):
-        triple=cells[pos:pos+3]
-        candidates=positions.setdefault(triple,[])
-        best_length,best_distance=0,0
-        for source in reversed(candidates):
-            distance=pos-source
-            if distance>256:break
-            length=0
-            while length<17 and pos+length<size and cells[pos+length]==cells[pos+length-distance]:
-                length+=1
-            if length>best_length:
-                best_length,best_distance=length,distance
-                if length==17:break
-        candidates.append(pos)
-        matches[pos]=(best_length,best_distance)
-    costs=[10**9]*(size+1);costs[size]=1 # terminator
+    if not size:return b"\x01\x00\x00"
+    # The longest match at each position, and the nearest of those that are equally long.
+    import numpy as np
+    data=np.frombuffer(cells,dtype=np.uint8);lengths=np.zeros(size,dtype=np.int64);distances=np.zeros(size,dtype=np.int64);where=np.arange(size)
+    for distance in range(1,min(256,size-1)+1):
+        # From each position, how far it is to the first byte that differs.
+        differs=np.where(data[distance:]!=data[:-distance],where[:size-distance],size-distance)
+        length=np.minimum(np.minimum.accumulate(differs[::-1])[::-1]-where[:size-distance],17)
+        longer=np.flatnonzero(length>lengths[distance:])+distance
+        lengths[longer]=length[longer-distance];distances[longer]=distance
+    lengths,distances=lengths.tolist(),distances.tolist()
+    # From the end: the cheapest way to write the rest, which starts with up to 15 literal bytes. To compare
+    # ways from different positions, plain and copied hold the cost plus the position it counts from.
+    never=10**9;costs=[never]*(size+1);costs[size]=1 # terminator
+    plain=[never]*(size+1);plain[size]=size+2;copied=[never]*(size+1)
     choice=[None]*size;refs=[None]*size
     for pos in range(size-1,-1,-1):
-        length,distance=matches[pos]
+        length=lengths[pos]
         if length>=3:
-            run=min(range(3,length+1),key=lambda n:costs[pos+n])
-            refs[pos]=(costs[pos+run]+2,run,distance)
-        for literal in range(min(15,size-pos)+1):
-            following=pos+literal
-            if literal and literal+1+costs[following]<costs[pos]:
-                costs[pos]=literal+1+costs[following];choice[pos]=(literal,0,0)
-            if following<size and refs[following] is not None:
-                ref_cost,run,distance=refs[following]
-                if literal+ref_cost<costs[pos]:
-                    costs[pos]=literal+ref_cost;choice[pos]=(literal,run,distance)
+            ahead=costs[pos+3:pos+length+1];least=min(ahead)
+            refs[pos]=(ahead.index(least)+3,distances[pos]);copied[pos]=least+2+pos
+        literal,backed=plain[pos+1:pos+16],copied[pos:pos+16]
+        a,b=min(literal),min(backed)
+        if a<b or a==b and literal.index(a)+1<=backed.index(b):choice[pos]=(literal.index(a)+1,0,0);total=a
+        else:n=backed.index(b);choice[pos]=(n,*refs[pos+n]);total=b
+        costs[pos]=total-pos;plain[pos]=total+1
     commands,literals=bytearray(),bytearray()
     pos=0
     while pos<size:
@@ -126,6 +121,12 @@ def encode_map(cells: bytes) -> bytes:
         pos+=count+run
     commands.append(0)
     return len(commands).to_bytes(2, "little") + commands + literals
+
+def places(data,pattern):
+    """Every offset at which a byte pattern starts."""
+    found=[];at=data.find(pattern)
+    while at>=0:found.append(at);at=data.find(pattern,at+1)
+    return found
 
 def decode_rle(data: bytes, start: int) -> bytes:
     """Bank 0B:86EA: length counts encoded payload bytes."""
@@ -204,8 +205,11 @@ class Rom:
         self.path = Path(path).resolve()
         self.data = self.path.read_bytes()
         self.sha256 = hashlib.sha256(self.data).hexdigest()
-        if self.sha256 != BASE_SHA256:
-            raise FormatError("Unsupported base ROM. Select the original unheadered ROM used by this project.")
+        self.release = release_of(self.sha256)
+        if self.release is None:
+            if len(self.data)%0x8000 == 512 and release_of(hashlib.sha256(self.data[512:]).hexdigest()):
+                raise FormatError("This is the right ROM with a 512-byte copier header in front. Select a copy without the header.")
+            raise FormatError("Unsupported base ROM. Select an original unheadered USA 1.0 or USA 1.1 (Rev 1) ROM.")
         self.layouts = tuple(decode_map(self.data, pc(int.from_bytes(read(self.data, pc(0x0B8735)+i*3, 3), "little"))) for i in range(44))
         attrs = []
         for i in range(44):
@@ -251,6 +255,22 @@ class Rom:
         self.changes = tuple(changes)
         self.area_actions = tuple(self._actions(i) for i in range(108))
         self.initial_flags = frozenset(i for i in range(256) if self.data[0x653A4+i//8] & (0x80 >> (i&7)))
+
+    def at(self, address):
+        """Where this ROM has what USA 1.0 has at a CPU address."""
+        return self.release.at(address)
+
+    def find(self, address):
+        """The same as a file offset."""
+        return pc(self.release.at(address))
+
+    def code(self, address, original):
+        """The bytes this version has for original USA 1.0 bytes."""
+        return self.release.code(address, original)
+
+    def has(self, address, original):
+        expected = self.code(address, original); start = self.find(address)
+        return self.data[start:start+len(expected)] == expected
 
     def _actions(self, area_id):
         table_id = self.data[pc(0x06BE77)+area_id]

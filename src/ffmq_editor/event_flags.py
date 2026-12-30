@@ -222,6 +222,7 @@ def flag_uses(row):
     return tuple(uses)
 
 def name_flags(description):
+    if 'game flag $' not in description:return description
     import re
     return re.sub(r'game flag \$([0-9A-Fa-f]{2})(?![0-9A-Fa-f])',
                   lambda m:'game flag '+flag_label(int(m[1],16)),description)

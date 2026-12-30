@@ -3,6 +3,7 @@ from copy import copy
 from .rom import Area,pc,FormatError
 from .expanded_content import destination_id
 SELECTORS=0xf8400
+SCRIPT_TABLES=((0x0382d1,0x07af3b),(0x0382de,0x07b01a),(0x038315,0x07af3b),(0x038322,0x07b018),(0x038351,0x07af3b),(0x03835e,0x07b018))
 
 def destination(p,resource):
  for i,c in p.newmaps.items():
@@ -105,9 +106,18 @@ def writes(p):
  selectors=p.rom.data[pc(0x06be77):pc(0x06be77)+108]+b'\x80'*(128-108)
  result=[(SELECTORS,selectors,'expanded map-state selectors')]
  for address in (0x01c840,0x01c8b2):
-  at=pc(address)
+  at=p.rom.find(address)
   if p.rom.data[at:at+4]!=bytes.fromhex('bf77be06'):raise FormatError('Map-state selector guard failed')
   result.append((at,bytes.fromhex('bf00841f'),'map-state selector operand'))
+ # Three area scripts read the original table too: one looks up the location
+ # name, two test the header. Point them at the moved copy so new IDs resolve.
+ from .expanded_content import CONTENT_START,OBJECT_BASE
+ from .layout_storage import cpu_address
+ for address,old in SCRIPT_TABLES:
+  at=pc(address);expected=b'\x05\x43'+old.to_bytes(3,'little')
+  if p.rom.data[at:at+5]!=expected:raise FormatError('Area script guard failed')
+  moved=cpu_address(CONTENT_START if old==0x07af3b else OBJECT_BASE+old-0x07b013)
+  result.append((at,b'\x05\x43'+moved.to_bytes(3,'little'),'area script table operand'))
  # New maps have no original coordinate lookup. The existing expanded override
  # handles their user-created doors and returns without scanning the vanilla table.
  return result

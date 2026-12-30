@@ -2,9 +2,9 @@
 
 def describe(value):
     level=value&7
-    text='Blocks ordinary walking' if level==7 else 'Accepts any traversal level' if level==0 else f'Traversal level {level} (also accepts level 0)'
-    if value&8 and level not in (0,7):text+='; also accepts level 1'
-    if value&0xf0:text+='; additional behavior bits present'
+    text='Blocks walking' if level==7 else 'Can be entered from any level' if level==0 else f'Level {level}, or from level 0'
+    if value&8 and level not in (0,7):text+=' or 1'
+    if value&0xf0:text+=', and does something else'
     return text
 
 def reserved_remaps(p,area=None):

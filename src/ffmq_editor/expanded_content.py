@@ -40,7 +40,9 @@ def validate(p):
         if type(key) is not int or not 0<=key<39 or not isinstance(c,dict) or set(c)!={'area','x','y','target'}:raise FormatError('Invalid new entrance')
         if type(c['area']) is not int or not 0<=c['area']<len(p.rom.areas):raise FormatError('Invalid entrance area')
         a=p.rom.areas[c['area']];attrs=p.rom.attributes[a.attributes_id]
-        if a.layout_id==0 or any(type(c[k]) is not int for k in ('x','y')) or not 0<=c['x']<attrs.width or not 0<=c['y']<attrs.height:raise FormatError('Invalid entrance position')
+        # Where it was created only has to be a map coordinate. The map may have
+        # shrunk since it was moved; its current position is checked below.
+        if a.layout_id==0 or any(type(c[k]) is not int or not 0<=c[k]<64 for k in ('x','y')):raise FormatError('Invalid entrance position')
         if not isinstance(c['target'],bytes) or len(c['target'])!=3:raise FormatError('Invalid entrance destination')
         position=(c['area'],*p.fixed('coordinate',coordinate_id(key))[:2])
         x,y,value=p.fixed('coordinate',coordinate_id(key))
@@ -118,10 +120,9 @@ def writes(p):
     validate(p);rom=p.rom;result=[]
     def put(at,data,label):result.append((at,bytes(data),label))
     def guard(at,old,new,label):
-        old=bytes.fromhex(old)
-        if rom.data[pc(at):pc(at)+len(old)]!=old:raise FormatError('Expanded loader guard failed: '+label)
-        if len(new)!=len(old):raise FormatError('Native patch width mismatch')
-        put(pc(at),new,label)
+        if not rom.has(at,old):raise FormatError('Expanded loader guard failed: '+label)
+        if len(new)!=len(bytes.fromhex(old)):raise FormatError('Native patch width mismatch')
+        put(rom.find(at),new,label)
     def long_operand(at,old,target,label):guard(at,old,cpu_address(target).to_bytes(3,'little'),label)
     # Repack complete area records; aliases retain one shared record and indexes.
     if p.sprite_sets or p.newmaps or any(k=='object_count' and v>rom.object_capacities[r] for (k,r,i),v in p.edits.items()):
@@ -167,7 +168,8 @@ def writes(p):
         guard(0x01b2bc,'0500',b'\x1d\x00','short destination bank')
         guard(0x01b35d,'0500',b'\x1d\x00','long destination bank')
         # Private overrides are consulted before the original coordinate lookup.
-        old=rom.data[pc(0x01f387):pc(0x01f3b4)]
+        old=rom.data[rom.find(0x01f387):rom.find(0x01f3b4)]
+        back='5c'+rom.at(0x01f3b4).to_bytes(3,'little').hex()
         expected=bytes.fromhex('8ba90548abad910e0ac22029ff00aabf20f905aae220bcf8f9cc2b19d008bdfaf98dee198006e8e8e89810eaab')
         if old!=expected:raise FormatError('Coordinate scan guard failed')
         guard(0x01f387,'8ba90548',b'\x5c'+cpu_address(COORD_HOOK).to_bytes(3,'little'),'new entrance lookup hook')
@@ -182,12 +184,12 @@ def writes(p):
         c=Code();c.emit('08 c230 48 da 5a 8b ad910e 29ff00 0a aa bf00801e');c.branch(0xf0,'fallback')
         c.emit('aa');c.label('scan');c.emit('bf00801e c9ffff');c.branch(0xf0,'fallback')
         c.emit('cd2b19');c.branch(0xf0,'found');c.emit('e8e8e8');c.branch(0x80,'scan')
-        c.label('found');c.emit('e220 bf02801e 8dee19 9cef19 ab c230 7a fa 68 28 38 adee19 5cb4f301')
+        c.label('found');c.emit('e220 bf02801e 8dee19 9cef19 ab c230 7a fa 68 28 38 adee19'+back)
         c.label('fallback')
         if p.newmaps:
             c.emit('af910e00 29ff00 c96c00');c.branch(0x90,'original')
-            c.emit('ab 7a fa 68 28 adee19 5cb4f301')
+            c.emit('ab 7a fa 68 28 adee19'+back)
             c.label('original')
-        c.emit('ab 7a fa 68 28');c.data.extend(old);c.emit('5cb4f301')
+        c.emit('ab 7a fa 68 28');c.data.extend(old);c.emit(back)
         put(COORD_HOOK,c.done(),'new entrance lookup routine')
     return result

@@ -13,13 +13,20 @@
 
 ## Compatibility
 
-* **Target ROM:** USA 1.0 release.
-* **Life Spell Bug:** Includes an optional built-in patch/fix for the v1.0 Life spell targeting bug.
-* **Future Plans:** I will look into adding v1.1 support later on.
+* **Target ROM:** USA 1.0 or USA 1.1 (Rev 1), unheadered. A project works with the version it was made with.
+* **Life Spell Bug:** Includes an optional built-in patch/fix for the Life spell targeting bug, which is in both versions.
 
 ---
 
 ## Latest Updates
+
+### Dec 29, 2026
+* **Tile Graphics:** One window for drawing the tiles of a map (Graphics menu → *Tile graphics…*, Ctrl+T). Draw straight on the whole tile, on its own, next to itself or in its place on the map, see which other tiles and maps change with it, put tiles together from other pieces, and export or import one tile or all of them as a PNG.
+* **Fixes:** Item rewards of battlefields now reach the exported ROM. The Events window keeps text that cannot be stored yet, follows undo and other opened projects, and no longer accepts endless loops. Deleting a map also looks at your own events. Windows fit small screens.
+* **Speed:** Events, the script list and painting with other windows open are two to six times faster.
+
+### Oct 30, 2026
+* **Battle Enemy Graphics:** Draw the large enemies of the battles (Graphics menu → *Battle enemy graphics…*). Every enemy is shown in all its poses with the colours of the game. Paint tile by tile, or export a pose as a PNG and import it again.
 
 ### Sept 19, 2026
 * **Map/Overworld Editing:** Various enhancements and additions to map and overworld editing. Tile sizes are bigger and easier to see. you can add new overworld locations and maps, change their name on the overworld. change map sizes, etc. 
@@ -35,7 +42,7 @@
 ## Current Status & Known Issues
 
 * **Known Issue:** Editor can be a bit sluggish, I am working through to improve performance, some stuff has been improved, but start up can be a bit slow sometimes. 
-* **Scripting/Events:** Event and script editing is partially implemented; basic editing works, but advanced actions are still in progress.
+* **Scripting/Events:** Everything people say and every scene can be edited step by step in the Events window (Ctrl+Shift+E, or double-click a person with the Objects tool). Changed events need the 1 MiB ROM size. A few effects of the game are listed by number because it is not known what they do.
 * **Testing:** I've tested everything I could, but I haven't completed a full playthrough to verify every edge case. Expect bugs or potential game-breaking issues.
 * **UI/Labels:** Some labels, menus, or terms might be named oddly. I plan on doing a pass soon to clean up the wording and interface.
 

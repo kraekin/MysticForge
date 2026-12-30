@@ -1,5 +1,5 @@
 """Creation controls for bounded expanded resources."""
-from PySide6.QtWidgets import QDialog,QVBoxLayout,QFormLayout,QLabel,QSpinBox,QComboBox,QPushButton,QMessageBox
+from PySide6.QtWidgets import QFormLayout,QSpinBox,QMessageBox
 from .expansion_editor import snapshot,restore,StructureCommand,show_expansion
 from .expanded_content import copy_metatiles,add_entrance
 
@@ -11,10 +11,24 @@ def commit(w,operation,label):
     except (ValueError,IndexError) as error:restore(w.project,before);w.error(error);return False
     restore(w.project,before);w.stack.push(StructureCommand(w,before,after,label));return True
 
+def delete(w,operation,label,question=None):
+    """Commit a deletion. Says why it is refused before asking for confirmation."""
+    if question:
+        if not w.confirm_database_edits():return False
+        w.end_stroke();before=snapshot(w.project)
+        try:operation();w.project.validate_expansion()
+        except (ValueError,IndexError) as error:w.error(error);return False
+        finally:restore(w.project,before)
+        if QMessageBox.question(w,label+'?',question+' You can undo this.',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:return False
+    return commit(w,operation,label)
+
 def private_metatiles(w,area_id):
+    if w.project.tileset(area_id)>=16:
+        from .removal import share_metatiles
+        delete(w,lambda:share_metatiles(w.project,area_id),'Use the shared tile set',f'{w.rom.areas[area_id].name} goes back to the tile set it had before. Changes made to its own set are lost.');return
     if not w.project.expanded:show_expansion(w);return
-    if QMessageBox.question(w,'Make metatiles independent?',f'Copy all 128 metatile definitions and their gameplay properties for {w.rom.areas[area_id].name}, area ${area_id:02X}?\n\nOther configurations retain their sets. Source pixels, palettes and story remap rules remain shared. New copies use one of 16 private-set slots.',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:return
-    commit(w,lambda:copy_metatiles(w.project,area_id),'Make metatile set independent')
+    if QMessageBox.question(w,'Give this map its own tile set?',f'{w.rom.areas[area_id].name} gets its own copy of all 128 tiles: how they are put together and how they behave. Changing those no longer changes other maps.\n\nThe drawings and colours stay shared. Up to 16 maps can have their own tile set.',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:return
+    commit(w,lambda:copy_metatiles(w.project,area_id),'Give map its own tile set')
 
 def new_entrance(w,position=None):
     if not w.project.expanded:show_expansion(w);return

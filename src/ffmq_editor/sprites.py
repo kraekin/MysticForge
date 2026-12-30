@@ -46,7 +46,7 @@ class Sprites:
         for slot in range(44):
             if info[6+slot//8] & (0x80>>(slot%8)):
                 graphic = info[cursor]; cursor += 1
-                destination = 0x90+u16(data,pc(0x01A5DF)+slot*2)//32
+                destination = 0x90+u16(data,self.rom.find(0x01A5DF)+slot*2)//32
                 source = 0x04D7A0+(graphic&127)*96 if graphic&128 else 0x049A20+graphic*384
                 # $FF entries select a non-ROM range in the vanilla loader;
                 # preserve the cleared slot rather than decode unrelated bytes.
@@ -64,7 +64,7 @@ class Sprites:
     def world_set(self):
         data = self.rom.data
         tiles = np.zeros((512,8,8),dtype=np.uint8)
-        cursor=pc(0x01E95D); dest=0x100
+        cursor=self.rom.find(0x01E95D); dest=0x100
         while data[cursor]!=255:
             value=data[cursor];cursor+=1
             pixels=self.tile(0x04F5A0+(value&63)*24)
@@ -131,7 +131,7 @@ class Sprites:
                 speed=b0>>6
                 period=16 if speed==0 else 8 if speed==1 else 2
                 pose=(frame//period)&(b1&3)
-            frame_address=pc(0x00F141)+u16(data,pc(0x00FDCF)+animation*2)+facing+pose*8
+            frame_address=self.rom.find(0x00F141)+u16(data,self.rom.find(0x00FDCF)+animation*2)+facing+pose*8
             x=(obj[3]&63)*16+(8 if b1&32 else 0)
             y=(obj[2]&63)*16-8+(8 if b1&16 else 0)
             if b1&8:x+=pose&1

@@ -1,5 +1,5 @@
 """Overworld landmark OBJ pieces, separate from terrain and route nodes."""
-from .rom import pc,FormatError
+from .rom import FormatError
 START=0xe7000  # Bank $1C, beyond all 16 private metatile sets.
 BASE=0x3eb44
 COUNT=143
@@ -26,11 +26,11 @@ def writes(p):
  result=[(START,raw,'expanded overworld landmark pieces')]
  # This routine's other DB-relative accesses are low WRAM mirrors. Its mask
  # table is a long bank-01 read; its helper clears WRAM sprite slots only.
- address=pc(0x01e635)
+ address=p.rom.find(0x01e635)
  if p.rom.data[address:address+2]!=b'\xa9\x07':raise FormatError('Landmark data-bank guard failed')
  result.append((address,b'\xa9\x1c','landmark data bank'))
  for i,a in enumerate(LOADS):
-  at=pc(a);old=b'\xbd'+(0xeb44+i).to_bytes(2,'little')
+  at=p.rom.find(a);old=b'\xbd'+(0xeb44+i).to_bytes(2,'little')
   if p.rom.data[at:at+3]!=old:raise FormatError('Landmark table guard failed')
   result.append((at,b'\xbd'+(0xf000+i).to_bytes(2,'little'),'landmark table field'))
  return result

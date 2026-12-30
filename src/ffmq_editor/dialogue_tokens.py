@@ -1,7 +1,7 @@
-"""Common token insertion and illustrative text preview for dialogue editors."""
+"""Common token insertion and text preview for dialogue editors."""
 import re
 from PySide6.QtWidgets import QComboBox, QPushButton
-from .event_editing import SPECIAL, NAME_OPS, atomize
+from .event_editing import SPECIAL, NAME_OPS
 from .events import inline_name
 
 
@@ -29,32 +29,3 @@ def preview_text(rom,text):
         return (inline_name(rom,NAME_OPS[name][0],i) if i<NAME_OPS[name][1] else None) or m[0]
     text=re.sub(r'\[(Character|Item|Location|Enemy):([0-9A-Fa-f]{2})\]',resolve,text)
     return re.sub(r'\[(?:Glyph|Draw glyph):([0-9A-Fa-f]{2})\]',r'[\1]',text).replace('[Spacing]',' ').replace('[Line break or space]','[line break or space]')
-
-
-def wrap_text(rom,text,width=28):
-    """Preserve whole tokens and existing newlines; runtime names reserve 8 cells."""
-    result=[]
-    for line in text.split('\n'):
-        words=[];word=[]
-        for atom in atomize(line):
-            if atom==' ':
-                if word:words.append(word);word=[]
-            else:word.append(atom)
-        if word:words.append(word)
-        current='';used=0
-        for word in words:
-            def cells(a):
-                if a in ('[Hero name]','[Companion name]','[Number]'):return 8
-                if a.startswith(('[Glyph:', '[Draw glyph:')):return 1
-                if a=='[Line break or space]':return 1
-                return len(preview_text(rom,a))
-            size=sum(cells(a) for a in word)
-            if current and used+1+size>width:result.append(current);current='';used=0
-            for index,a in enumerate(word):
-                n=cells(a)
-                if current and used+n+(1 if index==0 else 0)>width and size>width:
-                    result.append(current);current='';used=0
-                if index==0 and current:current+=' ';used+=1
-                current+=a;used+=n
-        result.append(current)
-    return '\n'.join(result)

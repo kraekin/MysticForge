@@ -153,9 +153,9 @@ def decode_command(rom,address,context):
         # These are known table candidates, not a claim that arbitrary runtime
         # inputs are in range. The zero input also has no terminating bit.
         prefix=bytes.fromhex('05d11805d0054d0305436b9f03052e9e00')
-        if sub==0x11 and address==0x03b7f0 and data[o-len(prefix):o]==prefix:
+        if sub==0x11 and address==rom.at(0x03b7f0) and data[o-len(prefix):o]==prefix:
             pointers=[int.from_bytes(read(data,pc(0x039f6b)+i*3,3),'little') for i in range(8)]
-            if pointers==[0x03d3f1,0x03d3f8,0x03d3fd,0x03d412,0x03d40c,0x03d403,0x03d3e9,0x03d3e3]:
+            if pointers==[rom.at(a) for a in (0x03d3f1,0x03d3f8,0x03d3fd,0x03d412,0x03d40c,0x03d403,0x03d3e9,0x03d3e3)]:
                 return Command(2,'Call bit-selected handler · 8 verified table candidates; runtime selector and out-of-range behavior unresolved',tuple(('call',p) for p in pointers),False,False)
         target=context.get(0x9e)
         if target is not None and sub!=0x19:

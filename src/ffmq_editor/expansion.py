@@ -1,6 +1,6 @@
 """Opt-in 1 MiB LoROM profile. Only the appended half is newly owned storage."""
-from .rom import pc,FormatError
-from .layout_storage import LayoutPlan,PoolBudget,compressed,cpu_address,POINTERS
+from .rom import pc,places,FormatError
+from .layout_storage import LayoutPlan,PoolBudget,ORIGINAL_SIZES,compressed,cpu_address
 
 BASE_SIZE=0x80000
 EXPANDED_SIZE=0x100000
@@ -14,7 +14,7 @@ def verify_profile(rom):
     # Catch extra known-form consumers instead of silently leaving an old table user.
     for delta in (0,2):
         pattern=b'\xbf'+(0x0b8735+delta).to_bytes(3,'little')
-        actual={i for i in range(len(rom.data)) if rom.data.startswith(pattern,i)}
+        actual=set(places(rom.data,pattern))
         expected={pc(a)+(0 if delta==0 else 9) for a in LOADERS}
         if actual!=expected:raise FormatError('Unexpected layout pointer-table consumer')
     expected=bytes.fromhex('a600e8e88a1867008506e220a502851b48aba505851a85208521a403640d')
@@ -43,11 +43,14 @@ def plan_expanded(project):
     writes=[];sizes={};pointers={};pending=[]
     changed={r for k,r,_ in project.edits if k=='layout'}
     for resource in list(range(44))+sorted(project.layout_copies):
+        if resource<44 and resource not in changed:
+            # Untouched, and it always fits where it already is.
+            sizes[resource]=ORIGINAL_SIZES[resource];pointers[resource]=rom.layouts[resource].start;continue
         data=compressed(project.resource('layout',resource));sizes[resource]=len(data)
         if len(data)>0x8000:raise FormatError('Compressed layout cannot fit within one ROM bank')
         if resource<44 and len(data)<=rom.layouts[resource].end-rom.layouts[resource].start:
             pointers[resource]=rom.layouts[resource].start
-            if resource in changed:writes.append((pointers[resource],data,f'layout {resource:02X}'))
+            writes.append((pointers[resource],data,f'layout {resource:02X}'))
         else:pending.append((resource,data))
     # Largest first avoids stranding a large layout behind smaller allocations.
     for resource,data in sorted(pending,key=lambda item:(-len(item[1]),item[0])):

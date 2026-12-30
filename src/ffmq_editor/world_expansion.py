@@ -1,5 +1,5 @@
 """Guarded bank-local overworld tables; seven optional nodes, stable original IDs."""
-from .rom import pc,FormatError
+from .rom import pc,places,FormatError
 from .layout_storage import cpu_address
 START=0xd0000
 POINTERS=START
@@ -71,6 +71,8 @@ def writes(p):
  bank[POSITIONS-START:POSITIONS-START+114]=p.rom.data[pc(0x07f7c3):pc(0x07f7c3)+114]
  bank[GATES-START:GATES-START+285]=p.rom.data[pc(0x07ee84):pc(0x07ee84)+285]
  bank[ACTIONS-START:ACTIONS-START+112]=p.rom.data[pc(0x07efa1):pc(0x07efa1)+112]
+ # The first entries are the rewards of the battlefields.
+ for i in range(20):bank[ACTIONS-START+i*2:ACTIONS-START+i*2+2]=p.fixed('battlefield',i)
  for n in nodes(p):
   at=POSITIONS-START+n*2;bank[at:at+2]=p.fixed('world_node',n)
   at=GATES-START+n*5
@@ -94,9 +96,9 @@ def writes(p):
   if p.rom.data[operand-5:operand+3]!=bytes.fromhex('054d100543d0be0c'):raise FormatError('Overworld name lookup guard failed')
   result.extend([(at,bytes(table),'overworld spot names'),(operand,cpu_address(at).to_bytes(3,'little'),'overworld name table operand')])
  for address,original,target in PATCHES:
-  old=b'\xbf'+original.to_bytes(3,'little');at=pc(address)
-  hits=[i for i in range(len(p.rom.data)) if p.rom.data.startswith(old,i)]
-  expected=[pc(a) for a,o,t in PATCHES if o==original]
+  old=b'\xbf'+original.to_bytes(3,'little');at=p.rom.find(address)
+  hits=places(p.rom.data,old)
+  expected=[p.rom.find(a) for a,o,t in PATCHES if o==original]
   if hits!=sorted(expected):raise FormatError('Unexpected overworld table consumer')
   if p.rom.data[at:at+4]!=old:raise FormatError('Overworld loader guard failed')
   target=target if target==0x1a0000 else cpu_address(target)
@@ -124,7 +126,7 @@ def verify_output(p,out):
 
 def add_node(p,source,direction,distance,label_source,entry_source,flag):
  from .world import position,DELTAS
- if not p.expanded:raise FormatError('Enable 1 MiB export first')
+ if not p.expanded:raise FormatError('This needs the 1 MiB ROM size (File, ROM size)')
  if source not in nodes(p) or direction not in range(4) or not 1<=distance<=31 or not 1<=flag<=255:raise FormatError('Invalid new route settings')
  if not 1<=label_source<=56 or not (entry_source in p.newmaps or 22<=entry_source<=55):raise FormatError('Choose an existing location for label and entry')
  r=next(r for r in routes(p) if (r.node,r.direction)==(source,direction))
@@ -171,4 +173,10 @@ def rename_spot(p,n,text):
  if not p.expanded:raise FormatError('Enable expanded ROM export to give a spot its own name')
  if n not in nodes(p):raise FormatError('Select an existing overworld spot')
  encode_label(text)
- p.world.setdefault('names',{})[n]=text
+ from .events import inline_name
+ original=n<=56 and inline_name(p.rom,0x1f,p.rom.data[pc(0x07ee84)+n*5])
+ if text==original:
+  # Its own name again: nothing to store.
+  p.world.get('names',{}).pop(n,None)
+  if not p.world.get('names'):p.world.pop('names',None)
+ else:p.world.setdefault('names',{})[n]=text

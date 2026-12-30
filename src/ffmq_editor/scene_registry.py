@@ -1,10 +1,10 @@
-"""Named scenes checked against v1.0 event pointers, dialogue and terrain triggers.
+"""Named scenes checked against event pointers, dialogue and terrain triggers.
 
 Area choices are preview contexts, not claims about runtime actor-slot identities.
 World $02/$03/$04/$0A are triggered by terrain actions on the listed layouts;
 $08 enters Aquaria via destination-B entries 8 (frozen) and 9 (thawed).
 """
-from dataclasses import dataclass
+from dataclasses import dataclass,replace
 from .events import npc_entry, world_entry, opening_entry
 
 @dataclass(frozen=True)
@@ -20,7 +20,7 @@ SCENES = (
  Scene('Hill of Destiny — opening',0x03F862,12,'opening',0,
        'Opening dialogue, walks and audio. Jumping, sinking terrain and special routines remain protected.'),
  Scene('Kaeli — axe conversation',0x03DA2F,16,'npc',0x15,
-       'Kaeli’s house. Use the axe and actor routes tab for the coordinated Kaeli/mother route edit.'),
+       'Kaeli’s house. The steps of Kaeli, her mother and the axe belong together.'),
  Scene('Level Forest — Kaeli and the Minotaur',0x03BCD1,13,'world',2,
        'Minotaur encounter and Kaeli’s poisoning aftermath. Battle, map changes and native choreography remain protected.'),
  Scene('Bone Dungeon — Tristam opens the sealed door',0x03BDDC,19,'world',3,
@@ -35,7 +35,7 @@ SCENES = (
 
 def available(rom):
  """Do not attach a vanilla scene name to an unrecognized/repointed entry."""
- return tuple(s for s in SCENES if
+ return tuple(s for s in (replace(s,entry=rom.at(s.entry)) for s in SCENES) if
               (opening_entry(rom) if s.table=='opening' else
                npc_entry(rom,s.index) if s.table=='npc' else
                world_entry(rom,s.index)) == s.entry)

@@ -4,10 +4,10 @@ from PySide6.QtWidgets import QDialog,QVBoxLayout,QLabel,QTreeWidget,QTreeWidget
 from .workspace_ui import version_name
 
 def show_terrain_uses(w):
-    dialog=QDialog(w);dialog.setWindowTitle('Shared terrain uses');dialog.resize(850,480)
+    dialog=QDialog(w);dialog.setWindowTitle('Where the terrain is used');dialog.resize(850,480)
     box=QVBoxLayout(dialog)
-    note=QLabel('Base edits affect every configuration listed for this layout. Conditional map changes replace the listed rectangles when their flags apply. Visiting a configuration keeps your current preview flags.');note.setWordWrap(True);box.addWidget(note)
-    tree=QTreeWidget();tree.setHeaderLabels(['Map / configuration','Conditional tile replacements']);box.addWidget(tree)
+    note=QLabel('Painting the terrain changes all of these. Story changes replace a part of the map once their flag is on.');note.setWordWrap(True);box.addWidget(note)
+    tree=QTreeWidget();tree.setRootIsDecorated(False);tree.setHeaderLabels(['Map','Changes by the story']);box.addWidget(tree)
     kind,resource=w.target.currentData()
     users=w.project.shared_areas(resource) if kind=='layout' else [a.id for a in w.rom.areas if any(c.opcode==0x22 and c.value==resource for c in w.rom.area_actions[a.id])]
     for area_id in users:
@@ -16,7 +16,7 @@ def show_terrain_uses(w):
             if action.opcode!=0x22:continue
             patch=w.rom.changes[action.value]
             details.append(f'{flag_label(action.flag)}: change ${patch.id:02X}, ({patch.x},{patch.y}) to ({patch.x+patch.width-1},{patch.y+patch.height-1})')
-        item=QTreeWidgetItem([f'{area.name} / {version_name(w,area_id)}', '; '.join(details) or 'No conditional map-change rectangles recorded'])
+        item=QTreeWidgetItem([f'{area.name} / {version_name(w,area_id)}', '; '.join(details) or 'None'])
         item.setData(0,256,area_id)
         for col in range(2):item.setToolTip(col,item.text(col))
         tree.addTopLevelItem(item)
@@ -24,7 +24,7 @@ def show_terrain_uses(w):
     def visit():
         item=tree.currentItem()
         if item:w.select_area(item.data(0,256))
-    button=QPushButton('View selected configuration');button.clicked.connect(visit);box.addWidget(button)
+    button=QPushButton('Go to this map');button.clicked.connect(visit);box.addWidget(button)
     tree.itemDoubleClicked.connect(lambda *_:visit())
     if tree.topLevelItemCount():tree.setCurrentItem(tree.topLevelItem(0))
     w.terrain_uses_dialog=dialog;dialog.show()

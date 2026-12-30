@@ -1,7 +1,6 @@
 """Packed terrain graphics and physical sharing, independent of loaded slot aliases."""
 import numpy as np
 from .rom import FormatError
-from .render import decode_3bpp
 
 
 def encode_3bpp(pixels):
@@ -27,18 +26,3 @@ def resource_for(rom,area_id,slot):
 def pixel_changes(project,resource,pixels):
     raw=encode_3bpp(pixels);old=project.fixed('terrain_graphic',resource)
     return {('terrain_graphic',resource,i):(a,b) for i,(a,b) in enumerate(zip(old,raw)) if a!=b}
-
-
-def references(project,resource,animation):
-    result=[]
-    for area in project.rom.areas:
-        slots=[s for s in range(256) if resource_for(project.rom,area.id,s)==resource]
-        if not slots:continue
-        attr=project.rom.attributes[area.attributes_id];raw=project.fixed('metatile_graphics',project.tileset(area.id))
-        uses=[(t,q) for t in range(128) for q in range(4) if raw[t*4+q] in slots]
-        notes=[]
-        for destination,period,operation,sequence in animation.tile_program(area.header[3]>>4):
-            if destination in slots:notes.append(f'slot ${destination:02X} is '+('replaced by animation' if operation==0 else 'scrolled by animation'))
-            if any(s in sequence for s in slots):notes.append(f'used as animation artwork for slot ${destination:02X}')
-        result.append((area.id,slots,uses,notes))
-    return result

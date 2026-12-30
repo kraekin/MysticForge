@@ -23,11 +23,14 @@ def status(row):
     if 'stops here' in text:return 'unsupported'
     return 'invalid'
 
-def text_fragment(raw):
+def _letters():
     # The historical compression-aware table agrees with local dialogue and
     # name records; the generated simple tables mislabel punctuation.
     punctuation={0xce:'!',0xcf:'?',0xd0:',',0xd1:"'",0xd2:'.',0xd3:'“',0xd4:'”',0xd5:'.”',0xd6:';',0xd7:':',0xd8:'…',0xd9:'/',0xda:'-',0xdb:'&',0xdc:'▶',0xdd:'%',0xff:' '}
-    return ''.join(chr(48+b-0x90) if 0x90<=b<=0x99 else chr(65+b-0x9a) if 0x9a<=b<=0xb3 else chr(97+b-0xb4) if 0xb4<=b<=0xcd else punctuation.get(b,f'[{b:02X}]') for b in raw)
+    return [chr(48+b-0x90) if 0x90<=b<=0x99 else chr(65+b-0x9a) if 0x9a<=b<=0xb3 else chr(97+b-0xb4) if 0xb4<=b<=0xcd else punctuation.get(b,f'[{b:02X}]') for b in range(256)]
+LETTERS=_letters()
+
+def text_fragment(raw):return ''.join([LETTERS[b] for b in raw])
 
 def inline_name(rom,opcode,index):
     # Exact helper bodies multiply the supplied index by these strides,
@@ -39,19 +42,37 @@ def inline_name(rom,opcode,index):
     return text_fragment(read(rom.data,pc(base)+index*stride,length).replace(b'\x03',b'')).strip()
 
 def fragments(rom):
-    cursor=pc(0x03BA86);result=[]
+    # Read tens of thousands of times by the event list. An edited copy of the
+    # ROM carries this attribute along, so check that it is for the same bytes.
+    cached=getattr(rom,'_text_fragments',None)
+    if cached is not None and cached[0] is rom.data:return cached[1]
+    cursor=rom.find(0x03BA86);result=[]
     for _ in range(79):
         length=rom.data[cursor];address=0x038000+(cursor+1-pc(0x038000))
         result.append((address,length));cursor+=length+1
-    return result
+    rom._text_fragments=(rom.data,tuple(result))
+    return rom._text_fragments[1]
 
-def decode(rom,entry,limit=256,follow_calls=True,extent=None):
+def decode(rom,entry,limit=256,follow_calls=True,extent=None,follow_redirects=True):
+    """The commands of a script. Several lists read the same ones, so they are kept as long as the ROM bytes stay."""
+    redirects=getattr(rom,'event_redirects',None) or None
+    cached=getattr(rom,'_decoded',None)
+    if cached is None or cached[0] is not rom.data or cached[1] is not redirects:cached=rom._decoded=(rom.data,redirects,{})
+    key=(entry,limit,follow_calls,extent,bool(redirects) and follow_redirects)
+    if key not in cached[2]:cached[2][key]=_decode(rom,entry,limit,follow_calls,extent,follow_redirects)
+    return list(cached[2][key])
+
+def _decode(rom,entry,limit,follow_calls,extent,follow_redirects):
     dictionary=fragments(rom);ends={a:a+n for a,n in dictionary}
     pending=[(entry,entry+extent if extent is not None else ends.get(entry),())];seen=set();result=[]
     while pending and len(result)<limit:
         address,bound,settings=pending.pop(0);context=dict(settings)
         if (address,bound,settings) in seen or address==bound:continue
         seen.add((address,bound,settings))
+        target=getattr(rom,'event_redirects',{}).get(address) if follow_redirects else None
+        if target is not None:
+            result.append(Instruction(address,b'\x05\x02'+target.to_bytes(3,'little'),'Continue in the edited event',(('jump',target),)))
+            pending.append((target,None,settings));continue
         try:
             offset=pc(address,expanded=True);op=rom.data[offset]
             size=1;description="";targets=[];stop=False;known=True
@@ -227,18 +248,19 @@ def decode(rom,entry,limit=256,follow_calls=True,extent=None):
     return result
 
 def world_entry(rom,value):
-    return 0x030000|u16(rom.data,pc(0x03BBD2)+value*2)
+    return 0x030000|u16(rom.data,rom.find(0x03BBD2)+value*2)
 
-def npc_entry(rom,value):
+def npc_entry(rom,value,area=None):
     # $03D636..$03D72D holds 124 pointers. Higher IDs read script bytes,
     # not another verified entry. Some hidden/noninteractive objects use them.
-    if value in getattr(rom,"private_npc_entries",{}):return rom.private_npc_entries[value]
+    # A custom ID only means something on its own map.
+    custom=getattr(rom,"private_npc_entries",{}).get(area*256+value) if area is not None else None
+    if custom is not None:return custom
     if not 0<=value<124:return None
-    pointer=u16(rom.data,pc(0x03D636)+value*2)
+    pointer=u16(rom.data,rom.find(0x03D636)+value*2)
     return 0x030000|pointer if pointer>=0x8000 else None
 
 
 def opening_entry(rom):
     """Native startup at $009A6A, verified separately from world/NPC tables."""
-    expected=bytes.fromhex('a962f88517e220a903851920759d')
-    return 0x03f862 if read(rom.data,pc(0x009a6a),len(expected))==expected else None
+    return rom.at(0x03f862) if rom.has(0x009a6a,'a962f88517e220a903851920759d') else None

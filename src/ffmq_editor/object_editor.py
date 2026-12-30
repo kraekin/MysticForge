@@ -1,6 +1,10 @@
 """Inspect, move and place seven-byte field objects within verified capacity."""
-from .event_flags import flag_label
-from PySide6.QtWidgets import QWidget,QVBoxLayout,QListWidget,QLabel,QFormLayout,QSpinBox,QPushButton,QScrollArea,QHBoxLayout,QComboBox,QStackedWidget,QTabWidget
+from PySide6.QtCore import QSize
+from PySide6.QtWidgets import QWidget,QVBoxLayout,QListWidget,QListWidgetItem,QSpinBox,QPushButton,QComboBox,QStackedWidget,QTabWidget
+from .panels import HexBox,Page,flag_text,Technical,form,heading,hint,row,stacked
+from .ui_kit import mark,narrow,set_margins
+from .private_dialogue import is_npc
+from .event_names import person
 
 # Field encodings verified against the area loader. Unexposed bits survive edits.
 FIELDS={"X":(3,0x3f,0),"Y":(2,0x3f,0),"Facing":(3,0xc0,6),
@@ -9,8 +13,11 @@ FIELDS={"X":(3,0x3f,0),"Y":(2,0x3f,0),"Facing":(3,0xc0,6),
         "Traversal class":(5,7,0),"Pass through":(5,0x20,5),"Push flag":(5,0x40,6)}
 
 
+KINDS=('NPC','Enemies','Chest','Special')
+
 class ChoiceField(QComboBox):
     """Named choices with the same value interface as the raw property fields."""
+    def __init__(self):super().__init__();narrow(self)
     def value(self):return self.currentIndex()
     def setValue(self,value):self.setCurrentIndex(value)
 
@@ -33,90 +40,91 @@ def field_changes(project,area_id,index,values):
 class ObjectEditor(QWidget):
     def __init__(self,window):
         super().__init__();self.window=window;self.area_id=None
-        root=QVBoxLayout(self);self.mode=QComboBox();self.mode.addItems(['Select / move','Place objects']);root.addWidget(self.mode)
-        sprites=QPushButton('Map sprites…');root.addWidget(sprites)
-        from .sprite_set_editor import open_sprites,open_interactions
-        sprites.clicked.connect(lambda:open_sprites(window))
-        self.pages=QStackedWidget();root.addWidget(self.pages,1);details=QWidget();self.pages.addWidget(details);box=QVBoxLayout(details)
-        self.list=QListWidget();self.list.setMaximumHeight(125);box.addWidget(self.list)
-        self.list.currentRowChanged.connect(self.show_record)
-        self.list.currentRowChanged.connect(self.open_content)
-        self.summary=QLabel();self.summary.setWordWrap(True);box.addWidget(self.summary)
-        self.tabs=QTabWidget();self.tabs.setStyleSheet('QTabBar::tab { padding: 5px 6px; }');box.addWidget(self.tabs,1);forms={}
-        for title in ('Appearance','Movement','Interaction','Advanced'):
-            page=QWidget();scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(page)
-            self.tabs.addTab(scroll,{'Appearance':'Looks','Interaction':'Actions'}.get(title,title));forms[title]=QFormLayout(page);forms[title].setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
-        form=forms['Advanced'];self.fields={}
+        self.loading=False
+        # Which of the two buttons in the bar is on: select, or place.
+        self.mode=QComboBox();self.mode.addItems(['Select','Place'])
+        self.list=QListWidget();self.list.setIconSize(QSize(24,24));self.list.setUniformItemSizes(True)
+        self.list.currentRowChanged.connect(self.show_record);self.list.currentRowChanged.connect(self.open_content);self.list.itemDoubleClicked.connect(lambda *_:self.edit_event())
+        self.pages=QStackedWidget();self.pages.addWidget(self.list)
+        from .object_palette import ObjectPalette
+        self.palette=ObjectPalette(self);self.pages.addWidget(self.palette);self.mode.currentIndexChanged.connect(self.change_mode)
+        self.tabs=QTabWidget();self.tabs.addTab(self.object_page(),'Object')
+        from .content_editor import ContentEditor
+        self.content=ContentEditor(window,self.tabs)
+        self.split=stacked(self.pages,self.tabs,(330,470));set_margins(QVBoxLayout(self),0,0).addWidget(self.split)
+
+    def object_page(self):
+        """Edits apply as soon as they are made. Only the raw interaction waits for its button."""
+        window=self.window;page=Page();box=page.box;self.fields={}
+        self.title=heading();box.addWidget(self.title);self.summary=hint();box.addWidget(self.summary)
+        self.event_button=mark(QPushButton('Edit event…'),primary=True);self.event_button.clicked.connect(lambda *_:self.edit_event());self.event_button.setToolTip('What this person says and does. You can also double-click them on the map.');box.addWidget(self.event_button)
         for name,(_,mask,shift) in FIELDS.items():
-            spin=QSpinBox();spin.setRange(0,254 if name=="Visibility flag" else 127 if name=="Behavior index" else mask>>shift)
-            if name in ("Sprite","Visibility flag"):spin.setDisplayIntegerBase(16);spin.setPrefix("$")
-            group='Appearance' if name in ('X','Y','Facing','Palette') else 'Movement' if name in ('Pass through',) else 'Advanced'
-            if name=='Facing':
-                spin=ChoiceField();spin.addItems(['Up','Right','Down','Left'])
-            elif name=='Palette':
-                spin=ChoiceField();spin.addItems([f'Color palette {i}' for i in range(8)])
-            elif name=='Pass through':
-                spin=ChoiceField();spin.addItems(['Solid object','Player can pass through'])
+            if name=='Facing':field=ChoiceField();field.addItems(['Up','Right','Down','Left'])
+            elif name=='Palette':field=ChoiceField();field.addItems([f'Colours {i}' for i in range(8)]);field.setIconSize(QSize(24,24))
+            elif name=='Pass through':field=ChoiceField();field.addItems(['Blocks the way','Can be walked through'])
             elif name=='Behavior index':
                 from .object_behavior import ObjectBehavior,PROFILE_BASE,PROFILE_COUNT
                 from .rom import pc
-                spin=ChoiceField()
+                field=ChoiceField()
                 for i in range(128):
                     raw=window.rom.data[pc(PROFILE_BASE)+i*2:pc(PROFILE_BASE)+i*2+2]
-                    label=ObjectBehavior(i,raw,0).summary if i<PROFILE_COUNT else 'Unverified profile'
-                    spin.addItem(f'{label} · {i}')
-                    if i>=PROFILE_COUNT:spin.model().item(i).setEnabled(False)
-            if isinstance(spin,QComboBox):
-                spin.setMinimumContentsLength(12);spin.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-            self.fields[name]=spin;forms[group].addRow('Sprite and behavior profile' if name=='Behavior index' else name,spin)
-        self.visibility_name=QLabel();self.visibility_name.setWordWrap(True);form.addRow('',self.visibility_name)
-        self.fields['Visibility flag'].valueChanged.connect(lambda value:self.visibility_name.setText(flag_label(value)))
-        self.visibility_name.setText(flag_label(self.fields['Visibility flag'].value()))
-        self.fields["Facing"].setToolTip("Initial direction. Scene scripts may turn the object later.")
-        self.fields["Sprite"].setToolTip("Index in this area's loaded sprite set. Some slots may be empty.")
-        self.fields["Behavior index"].setToolTip("Full 7-bit index assembled by the v1.0 loader from byte 2 bits 6–7 and byte 4 bits 0–4.")
-        self.fields["Interaction class"].setToolTip("Stored dispatch class 0–3. Changing a class also requires an appropriate interaction ID and graphics.")
-        self.fields["Interaction ID"].setToolTip("Reference consumed by the interaction class; not a direct item ID. Scripts, encounters and chest rewards are separate resources.")
-        self.safe_behavior=QComboBox();forms['Movement'].addRow('Movement (matching sprite layout)',self.safe_behavior)
-        self.safe_behavior.currentIndexChanged.connect(self.choose_safe_behavior)
-        self.behavior_note=QLabel();self.behavior_note.setWordWrap(True);forms['Movement'].addRow(self.behavior_note)
-        def explain_behavior():
-            from .object_behavior import ObjectBehavior,PROFILE_BASE,PROFILE_COUNT
-            from .rom import pc
-            index=self.fields['Behavior index'].value()
-            self.populate_safe_behaviors(index)
-            if index>=PROFILE_COUNT:self.behavior_note.setText('No verified compatible choices for this profile.');return
-            raw=window.rom.data[pc(PROFILE_BASE)+index*2:pc(PROFILE_BASE)+index*2+2]
-            info=ObjectBehavior(index,raw,self.fields['Facing'].value())
-            self.behavior_note.setText('\n'.join(f'{k}: {v}' for k,v in info.fields() if k in ('Movement speed','Animation layout','Sprite position adjustment'))+'\nThese choices preserve the current animation layout and sprite offsets. Scene scripts can override movement. If Stationary is absent, no matching original profile is available. The full list is under Advanced.')
-        self.explain_behavior=explain_behavior
-        self.fields['Behavior index'].currentIndexChanged.connect(explain_behavior)
-        self.technical=QLabel();self.technical.setWordWrap(True);forms['Advanced'].addRow(self.technical)
-        self.apply=QPushButton("Apply object changes");box.addWidget(self.apply);self.apply.clicked.connect(self.commit)
-        choose_interaction=QPushButton('Choose interaction…');forms['Interaction'].addRow(choose_interaction);choose_interaction.clicked.connect(lambda:open_interactions(self))
-        self.dialogue_button=QPushButton('Customize NPC dialogue…');forms['Interaction'].addRow(self.dialogue_button);self.dialogue_button.clicked.connect(self.independent_dialogue)
-        self.dialogue_button.setToolTip('Give this NPC its own conversation without changing other NPCs.')
-        self.event_button=QPushButton('Customize NPC event…');forms['Interaction'].addRow(self.event_button);self.event_button.clicked.connect(self.custom_event)
-        from .story_scene_editor import open_scene
-        self.scene_button=QPushButton('Edit axe scene movement…');forms['Interaction'].addRow(self.scene_button);self.scene_button.clicked.connect(lambda:open_scene(window))
-        choose_appearance=QPushButton('Choose appearance from palette…');forms['Appearance'].addRow(choose_appearance);choose_appearance.clicked.connect(lambda:self.mode.setCurrentIndex(1))
-        content=QPushButton("Open reward / encounter");content.clicked.connect(lambda:self.window.content_editor.open_object(self.selected));forms['Interaction'].addRow(content)
-        inspect=QPushButton("Open full inspector…");inspect.clicked.connect(self.inspect);forms['Advanced'].addRow(inspect)
-        buttons=QHBoxLayout();self.add=QPushButton("Append copy");self.remove=QPushButton("Remove last")
-        buttons.addWidget(self.add);buttons.addWidget(self.remove);box.addLayout(buttons)
-        self.add.clicked.connect(self.append_copy);self.remove.clicked.connect(self.remove_last)
-        note=QLabel("Expanded mode permits up to 16 stored objects on smaller field maps; larger original lists keep their original limit. Append copies the selected object's interaction and visibility flag—choose these deliberately, since a copied chest/enemy may share persistence. Only tail removal is supported. Overworld landmarks use another format.")
-        note.setWordWrap(True);forms['Advanced'].addRow(note)
-        from .object_palette import ObjectPalette
-        self.palette=ObjectPalette(self);self.pages.addWidget(self.palette)
-        self.mode.currentIndexChanged.connect(self.change_mode)
+                    field.addItem(f'{ObjectBehavior(i,raw,0).summary if i<PROFILE_COUNT else "Unknown"} · {i}')
+                    if i>=PROFILE_COUNT:field.model().item(i).setEnabled(False)
+            else:
+                field=HexBox() if name in ('Sprite','Visibility flag','Interaction ID') else QSpinBox()
+                field.setKeyboardTracking(False);field.setRange(0,254 if name=='Visibility flag' else mask>>shift)
+            self.fields[name]=field
+        fields=form();box.addLayout(fields);f=self.fields
+        fields.addRow('Position',row(f['X'],f['Y']));fields.addRow('Facing',f['Facing']);fields.addRow('Colours',f['Palette'])
+        self.safe_behavior=narrow(QComboBox());fields.addRow('Movement',self.safe_behavior);self.safe_behavior.currentIndexChanged.connect(self.choose_safe_behavior)
+        fields.addRow('Walking',f['Pass through']);fields.addRow('Shown while',f['Visibility flag'])
+        self.visibility_name=hint();fields.addRow('',self.visibility_name)
+        f['X'].setToolTip('Tiles from the left. You can also drag the object on the map.');f['Y'].setToolTip('Tiles from the top. You can also drag the object on the map.')
+        f['Facing'].setToolTip('Which way it looks at first. Events can turn it later.')
+        f['Visibility flag'].setToolTip('The object is on the map while this story flag is on.')
+        self.safe_behavior.setToolTip('Movements that fit this sprite. Events can still move it in other ways.')
+        def button(text,callback,tip=''):
+            b=QPushButton(text);b.clicked.connect(lambda *_:callback());b.setToolTip(tip);box.addWidget(b);return b
+        self.appearance_button=button('Change the sprite…',lambda:self.mode.setCurrentIndex(1),'Pick a sprite above, then choose "Give the selected object this look".')
+        from .sprite_set_editor import open_interactions
+        self.interaction_button=button('Choose interaction…',lambda:open_interactions(self),'Make it do what another object does when the player touches or talks to it.')
+        self.technical_box=Technical();box.addWidget(self.technical_box);inner=self.technical_box.box
+        raw=form();inner.addLayout(raw)
+        raw.addRow('Sprite',f['Sprite']);raw.addRow('Behaviour',f['Behavior index']);self.behavior_note=hint();raw.addRow('',self.behavior_note)
+        raw.addRow('Traversal',f['Traversal class']);raw.addRow('Push flag',f['Push flag'])
+        raw.addRow('Interaction',row(f['Interaction class'],f['Interaction ID']))
+        self.apply=QPushButton('Apply interaction');self.apply.clicked.connect(self.commit);raw.addRow('',self.apply)
+        f['Sprite'].setToolTip("Number in this map's sprite set. Some may be empty.")
+        f['Interaction class'].setToolTip('0 NPC, 1 encounter, 2 chest, 3 special. The number beside it means something else for each of them.')
+        f['Interaction ID'].setToolTip('Which event, encounter or reward this is.')
+        self.technical=hint();inner.addWidget(self.technical)
+        inspect=QPushButton('Open the inspector…');inspect.clicked.connect(self.inspect);inner.addWidget(inspect)
+        for name,field in f.items():
+            if name in ('Interaction class','Interaction ID'):continue
+            (field.currentIndexChanged if isinstance(field,QComboBox) else field.valueChanged).connect(self.field_edited)
+        f['Behavior index'].currentIndexChanged.connect(self.explain_behavior)
+        f['Visibility flag'].valueChanged.connect(lambda value:self.visibility_name.setText(flag_text(value)))
+        return page
+
+    def field_edited(self,*_):
+        if not self.loading:self.commit(skip=('Interaction class','Interaction ID'))
+
+    def explain_behavior(self,*_):
+        from .object_behavior import ObjectBehavior,PROFILE_BASE,PROFILE_COUNT
+        from .rom import pc
+        index=self.fields['Behavior index'].value();self.populate_safe_behaviors(index)
+        if index>=PROFILE_COUNT:self.behavior_note.setText('Nothing is known about this one.');return
+        raw=self.window.rom.data[pc(PROFILE_BASE)+index*2:pc(PROFILE_BASE)+index*2+2]
+        shown=ObjectBehavior(index,raw,self.fields['Facing'].value())
+        self.behavior_note.setText('\n'.join(f'{k}: {v}' for k,v in shown.fields() if k in ('Movement speed','Animation layout','Sprite position adjustment')))
 
     def populate_safe_behaviors(self,index):
         from .object_behavior import compatible_profiles
         self.safe_behavior.blockSignals(True);self.safe_behavior.clear()
         for profile in compatible_profiles(self.window.rom,index):
-            speed=(1,2,4,4)[profile.raw[0]>>6]
-            self.safe_behavior.addItem(f'{profile.summary} · speed {speed} · profile {profile.index}',profile.index)
+            name=('Wanders','Moves at first','Stands still','Moves in place')[profile.state]+', '+('slow','medium','fast','fast')[profile.raw[0]>>6]
+            if self.safe_behavior.findText(name)>=0:name+=f' ({profile.index})'
+            self.safe_behavior.addItem(name,profile.index)
         self.safe_behavior.setCurrentIndex(self.safe_behavior.findData(index))
         self.safe_behavior.setEnabled(self.selected>=0 and self.safe_behavior.count()>1)
         self.safe_behavior.blockSignals(False)
@@ -131,13 +139,9 @@ class ObjectEditor(QWidget):
         self.pages.setCurrentIndex(index)
         if index:self.palette.refresh()
 
-    def custom_event(self):
-        from .custom_event_editor import show_event_editor
-        show_event_editor(self.window,self.window.area_id,self.selected)
-
-    def independent_dialogue(self):
-        from .private_dialogue_editor import show_dialogue
-        show_dialogue(self.window,self.window.area_id,self.selected)
+    def edit_event(self):
+        from .event_window import open_person
+        open_person(self.window,self.window.area_id,self.selected)
 
     def placing(self):return self.mode.currentIndex()==1
 
@@ -150,7 +154,6 @@ class ObjectEditor(QWidget):
 
     def open_content(self,index):
         if self.placing():return
-        if not hasattr(self.window,"content_editor"):return
         objects=self.window.project.objects(self.window.area_id)
         if 0<=index<len(objects) and ((objects[index][5]>>3)&3) in (1,2):
             self.window.content_editor.open_object(index)
@@ -160,59 +163,74 @@ class ObjectEditor(QWidget):
         self.area_id=w.area_id
         self.list.blockSignals(True);self.list.clear()
         for i,obj in enumerate(w.project.objects(w.area_id)):
-            state="visible" if obj[0] in w.project.flags else "hidden"
-            self.list.addItem(f"{i:02X} · sprite ${obj[6]&127:02X} · ({obj[3]&63}, {obj[2]&63}) · {state}")
+            hidden='' if obj[0] in w.project.flags else ' · hidden now'
+            item=QListWidgetItem(self.icon(obj),f'{i:02X} · {person(w.project,w.area_id,i).removesuffix(f" {i:02X}") if is_npc(obj) else KINDS[(obj[5]>>3)&3]} · {obj[3]&63}, {obj[2]&63}{hidden}')
+            if hidden:item.setForeground(self.palette_color())
+            self.list.addItem(item)
         self.list.setCurrentRow(previous if previous<self.list.count() else -1)
         self.list.blockSignals(False);self.show_record(self.selected)
         if self.placing():self.palette.refresh()
 
+    def palette_color(self):
+        from PySide6.QtGui import QColor
+        from .ui_kit import COLORS
+        return QColor(COLORS['text_dim'])
+
+    def icon(self,obj):
+        """A small picture, kept for as long as the map shows the same sprites."""
+        w=self.window;place=(id(w.renderer),w.area_id,frozenset(w.project.flags),repr(w.project.sprite_sets.get(w.area_id)))
+        if getattr(self,'_icons_for',None)!=place:self._icons_for=place;self._icons={}
+        # Where it stands does not change how it looks.
+        key=(obj[2]&192,obj[3]&192,*obj[4:7])
+        if key not in self._icons:self._icons[key]=self.palette.thumbnail(obj,24)
+        return self._icons[key]
+
     def show_record(self,index):
+        self.loading=True
+        try:self.load_record(index)
+        finally:self.loading=False
+        if hasattr(self.window,'render_timer'):self.window.refresh_map()
+
+    def load_record(self,index):
+        from .event_window import key_of
         w=self.window;objects=w.project.objects(w.area_id);valid=0<=index<len(objects)
         area=w.rom.areas[w.area_id];structural=area.offset in w.rom.structural_object_sets
         self.remove.setEnabled(structural and bool(objects))
         self.add.setEnabled(structural and len(objects)<w.project.object_capacity(w.area_id))
-        self.add.setText('Append copy' if valid else 'Add object')
+        self.add.setText('Duplicate' if valid else 'Add object')
+        room=len(objects)<w.project.object_capacity(w.area_id)
+        self.add.setToolTip('This map shares its list with others, so it cannot grow' if not structural else 'All object slots of this map are used' if not room else 'Add a copy of the selected object' if valid else 'Add an object to this map')
+        self.remove.setToolTip('Remove the last object of the list. The others keep their numbers' if structural and objects else 'There is nothing to remove' if structural else 'This map shares its list with others, so it cannot shrink')
         self.apply.setEnabled(valid)
-        self.scene_button.setVisible(w.area_id==16 and index in (1,5))
-        npc=valid and ((objects[index][5]>>3)&3)==0
-        custom=npc and objects[index][1] in w.project.private_dialogues
-        self.event_button.setEnabled(npc)
-        structured=custom and 'actions' in w.project.private_dialogues[objects[index][1]]
-        self.event_button.setText('Edit NPC event…' if structured else 'Customize NPC event…')
-        self.dialogue_button.setEnabled(npc and not structured)
-        self.dialogue_button.setToolTip('Use Edit NPC event to change dialogue within its action list.' if structured else 'Give this NPC its own conversation without changing other NPCs.')
-        self.dialogue_button.setText('Edit NPC dialogue…' if custom else 'Customize NPC dialogue…')
-        for spin in self.fields.values():spin.setEnabled(valid)
+        npc=valid and is_npc(objects[index]);self.event_button.setVisible(npc or not valid);self.event_button.setEnabled(npc)
+        if npc:self.event_button.setText('Edit event…' if key_of(w.project,w.area_id,index) else 'Write an event…')
+        for spin in (*self.fields.values(),self.appearance_button,self.interaction_button):spin.setEnabled(valid)
         if not valid:
             self.safe_behavior.setEnabled(False)
-            self.summary.setText("Select an object from the list or click its marker with the Objects tool.")
+            self.title.setText('No object selected');self.summary.setText('Click one on the map or in the list.' if objects else 'This map has no objects. Choose Place to add one.')
         else:
             area=w.rom.areas[w.area_id];obj=w.project.objects(w.area_id)[index]
             for name,(byte,mask,shift) in FIELDS.items():self.fields[name].setValue(((obj[2]&192)>>1)|(obj[4]&31) if name=="Behavior index" else (obj[byte]&mask)>>shift)
             self.explain_behavior()
-            from PySide6.QtGui import QIcon
-            from PySide6.QtCore import QSize
-            self.fields['Palette'].setIconSize(QSize(48,48))
             for color in range(8):
                 preview=bytearray(obj);preview[4]=(preview[4]&31)|(color<<5)
-                self.fields['Palette'].setItemIcon(color,QIcon(self.palette.preview(preview)))
+                self.fields['Palette'].setItemIcon(color,self.icon(preview))
             offset=area.offset+8+index*7;refs=w.rom.object_references.get(offset,[(a.id,index) for a in w.rom.areas if a.offset==area.offset]) if index<len(area.objects) else [(a.id,index) for a in w.rom.areas if a.offset==area.offset]
             location=f"Original record ${offset:06X}" if index<len(area.objects) else "Expanded record"
             self.technical.setText(location+" · shared by areas "+", ".join(f"${a:02X}" for a,_ in refs)+
                                  f"\nRaw: {obj.hex(' ').upper()}\nSlots: {len(objects)}/{w.project.object_capacity(w.area_id)}"+(" · new expanded record" if index>=len(area.objects) else ""))
-            kind=('NPC','Encounter','Chest / reward','Special interaction')[(obj[5]>>3)&3]
-            self.summary.setText(f'{kind} · object {index:02X} · {len(objects)}/{w.project.object_capacity(w.area_id)} slots used'+(f' · shared by {len(refs)} area records' if len(refs)>1 else ''))
-        if hasattr(w,"render_timer"):w.refresh_map()
+            kind=KINDS[(obj[5]>>3)&3];self.title.setText(person(w.project,w.area_id,index) if kind=='NPC' else f'{kind} {index:02X}')
+            self.summary.setText(f'{len(objects)} of {w.project.object_capacity(w.area_id)} slots used'+(f'. Shared by {len(refs)} setups, which change together' if len(refs)>1 else ''))
 
-    def commit(self):
+    def commit(self,*_,skip=()):
         w=self.window
         if self.selected<0:return
         attrs=w.rom.attributes[w.rom.areas[w.area_id].attributes_id]
-        values={name:spin.value() for name,spin in self.fields.items()}
+        values={name:spin.value() for name,spin in self.fields.items() if name not in skip}
         if values["X"]>=attrs.width or values["Y"]>=attrs.height:
-            w.error("Object coordinates exceed this area's dimensions");return
+            w.error(f"This map is {attrs.width} by {attrs.height} tiles.");self.show_record(self.selected);return
         changes=field_changes(w.project,w.area_id,self.selected,values)
-        w.commit_changes(changes,"Edit object")
+        if not w.commit_changes(changes,"Edit object"):self.show_record(self.selected)
 
     def remove_last(self):
         w=self.window;area=w.rom.areas[w.area_id];count=len(w.project.objects(w.area_id))
@@ -226,4 +244,4 @@ class ObjectEditor(QWidget):
         raw=objects[self.selected] if self.selected>=0 else bytes(w.project.get(w.project.object_key(w.area_id,count,i)) for i in range(7))
         changes={w.project.object_key(w.area_id,count,i):(w.project.get(w.project.object_key(w.area_id,count,i)),v) for i,v in enumerate(raw)}
         changes[("object_count",area.offset,0)]=(count,count+1)
-        w.commit_changes(changes,"Append object copy");self.list.setCurrentRow(count)
+        if w.commit_changes(changes,"Append object copy"):self.list.setCurrentRow(count)

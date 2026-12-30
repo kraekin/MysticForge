@@ -7,6 +7,13 @@ POOLS=((0x40000,0x47dbe,tuple(range(32))),
        (0x3921e,0x3af3b,tuple(range(32,44))))
 POINTERS=pc(0x0b8735)
 
+# What compressed() makes of each untouched USA 1.0 layout. Working this out takes
+# seconds, and most layouts are untouched. tests/test_speed.py checks the numbers.
+ORIGINAL_SIZES=(
+    1388, 1412, 364, 769, 610, 457, 476, 1583, 1084, 1463, 1064, 593, 585, 1245, 1154, 153, 1611, 652,
+    1000, 1243, 1315, 781, 686, 1589, 818, 1193, 1182, 1182, 243, 498, 1599, 1346, 669, 1493, 1199, 721,
+    732, 675, 283, 347, 138, 329, 498, 154)
+
 @lru_cache(maxsize=128)
 def compressed(cells):return encode_map(cells)
 
@@ -57,11 +64,10 @@ def plan_layouts(project,strict=True):
         from .expansion import plan_expanded
         return plan_expanded(project)
     changed={resource for kind,resource,_ in project.edits if kind=='layout'}
-    sizes={};payloads={};budgets=[];writes=[];pointers={i:m.start for i,m in enumerate(rom.layouts)}
+    def payload(i):return compressed(project.resource('layout',i) if i in changed else rom.layouts[i].cells)
+    sizes={};budgets=[];writes=[];pointers={i:m.start for i,m in enumerate(rom.layouts)}
     for start,end,ids in POOLS:
-        for i in ids:
-            payloads[i]=compressed(project.resource('layout',i) if i in changed else rom.layouts[i].cells)
-            sizes[i]=len(payloads[i])
+        for i in ids:sizes[i]=len(payload(i)) if i in changed else ORIGINAL_SIZES[i]
         repack=any(i in changed and sizes[i]>rom.layouts[i].end-rom.layouts[i].start for i in ids)
         budget=PoolBudget(ids,end-start,sum(sizes[i] for i in ids),repack);budgets.append(budget)
         if budget.free<0:
@@ -70,8 +76,8 @@ def plan_layouts(project,strict=True):
         cursor=start
         for i in ids:
             if repack:
-                pointers[i]=cursor;writes.append((cursor,payloads[i],f'layout {i:02X} (repacked)'));cursor+=sizes[i]
-            elif i in changed:writes.append((rom.layouts[i].start,payloads[i],f'layout {i:02X}'))
+                pointers[i]=cursor;writes.append((cursor,payload(i),f'layout {i:02X} (repacked)'));cursor+=sizes[i]
+            elif i in changed:writes.append((rom.layouts[i].start,payload(i),f'layout {i:02X}'))
         if repack:
             for i in ids:
                 writes.append((POINTERS+3*i,cpu_address(pointers[i]).to_bytes(3,'little'),f'layout pointer {i:02X}'))
