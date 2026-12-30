@@ -88,7 +88,8 @@ class Connections:
         if (x&63)>=attrs.width or y>=attrs.height:return None
         return area,x&63,y,(x>>6)&3
 
-    def for_area(self,area_id,state,properties):
+    def for_area(self,area_id,state,properties,only=None):
+        """Every way out of a map. only: just those with this action."""
         area=self.rom.areas[area_id]
         if area.layout_id==0:
             result=[]
@@ -113,11 +114,13 @@ class Connections:
             for _,offset in (self.records[area_id].values() if area_id<108 else ()):
                 rx,ry,rv=coordinate(offset)
                 records.setdefault((rx,ry),(rv,offset))
-        for index,cell in enumerate(state.cells[:attrs.width*attrs.height]):
-            prop=int(properties[cell&127,1])
-            if prop&0xE0!=0x80:continue
-            action=prop&31
-            if action not in (0,1,2,3,4,5,6,8):continue
+        doors={}
+        for tile in range(128):
+            prop=int(properties[tile,1])
+            if prop&0xE0==0x80 and prop&31 in (0,1,2,3,4,5,6,8) and only in (None,prop&31):doors[tile]=prop&31
+        for index,cell in enumerate(state.cells[:attrs.width*attrs.height] if doors else b''):
+            if cell&127 not in doors:continue
+            action=doors[cell&127]
             x,y=index%attrs.width,index//attrs.width
             value,source=records.get((x,y),(0,None))
             label="Saved return (runtime position)" if action==3 else "Script-controlled entrance" if action==8 else "Transition"

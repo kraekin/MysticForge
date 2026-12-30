@@ -1,7 +1,6 @@
 """Packed terrain graphics and physical sharing, independent of loaded slot aliases."""
 import numpy as np
 from .rom import FormatError
-from .render import decode_3bpp
 
 
 def encode_3bpp(pixels):

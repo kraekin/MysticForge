@@ -13,8 +13,8 @@ import sys
 from pathlib import Path
 from typing import Any, Sequence
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QStandardPaths, Qt
-from PySide6.QtGui import QColor, QFont, QPalette
+from PySide6.QtCore import QByteArray, QEvent, QObject, QSize, QStandardPaths, Qt
+from PySide6.QtGui import QColor, QFont, QKeySequence, QPalette
 from PySide6.QtWidgets import (
     QAbstractScrollArea, QAbstractSpinBox, QApplication, QComboBox, QDial, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QLayout, QMainWindow, QPushButton, QScrollArea, QSlider, QSplitter, QStackedWidget, QStatusBar, QStyleFactory,
@@ -215,7 +215,7 @@ QTreeView {{ show-decoration-selected: 1; selection-background-color: transparen
 QListView::item, QTreeView::item {{ padding: 4px 6px; }}
 QTableView::item {{ padding: 0 8px; }}
 QListView::item:hover, QTreeView::item:hover {{ background: {c['hover']}; }}
-QTreeView::branch:selected {{ background: transparent; }}
+QTreeView::branch:selected:!has-children {{ background: transparent; }}
 QListView::item:selected, QTreeView::item:selected {{ background: {acc_sel}; color: {c['text']}; }}
 QHeaderView::section {{
     background: {c['panel']}; color: {c['text_dim']}; border: none;
@@ -301,6 +301,39 @@ _wheel_guard: QObject | None = None
 _WHEEL_SENSITIVE = (QComboBox, QAbstractSpinBox, QSlider, QDial)
 
 
+def scrolled(page: QWidget) -> QScrollArea:
+    """A column of controls that scrolls when the window is too low for it."""
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    area.setWidget(page)
+    area.setMinimumWidth(max(page.minimumWidth(), page.minimumSizeHint().width()) + area.verticalScrollBar().sizeHint().width())
+    return area
+
+
+def keep_readable(dialog: QDialog) -> None:
+    """A smallest size. By itself Qt lets a dialog shrink until its texts are cut off."""
+    layout, now, least = dialog.layout(), dialog.size(), dialog.minimumSizeHint().expandedTo(dialog.minimumSize())
+    layout.activate()
+    width = min(now.width(), max(least.width(), now.width() * 3 // 4))
+    needs = layout.totalHeightForWidth if layout.hasHeightForWidth() else lambda _: 0
+    if needs(width) > now.height():
+        width = now.width()
+    height = max(least.height(), now.height() * 2 // 3, needs(width))
+    dialog.setMinimumSize(width, min(height, now.height()))
+
+
+def fit_screen(window: QWidget) -> None:
+    """Windows open at a comfortable size, but not larger than the screen: small or scaled screens have less room."""
+    # Called on the class, because some windows have a move or a width of their own.
+    room, now, title = QWidget.screen(window).availableGeometry(), QWidget.size(window), 32
+    if window.isMaximized() or window.isFullScreen() or (now.width() <= room.width() and now.height() + title <= room.height()):
+        return
+    now = now.boundedTo(QSize(room.width(), room.height() - title))
+    QWidget.resize(window, now)
+    QWidget.move(window, max(room.left(), min(QWidget.pos(window).x(), room.right() + 1 - now.width())), room.top() + title)
+
+
 class DialogTidier(QObject):
     """Gives every window of the program the standard margins when it first opens."""
 
@@ -310,6 +343,9 @@ class DialogTidier(QObject):
             if type(obj) is QDialog or not type(obj).__module__.startswith("PySide6"):
                 obj.setProperty("tidy", True)
                 tidy(obj)
+                fit_screen(obj)
+                if isinstance(obj, QDialog) and obj.layout() is not None:
+                    keep_readable(obj)
         return False
 
 
@@ -333,6 +369,11 @@ class WheelGuard(QObject):
                 p = p.parentWidget()
             if p is not None:
                 QApplication.sendEvent(p.viewport(), event)
+            return True
+        elif et == QEvent.Type.ShortcutOverride and (isinstance(obj, QAbstractSpinBox) or isinstance(obj.parent(), QAbstractSpinBox)) and (
+                event.matches(QKeySequence.StandardKey.Undo) or event.matches(QKeySequence.StandardKey.Redo)):
+            # A number box would keep the keys to undo its own typing. The window's Undo is what is meant.
+            event.ignore()
             return True
         return False
 

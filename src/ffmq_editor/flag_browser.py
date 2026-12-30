@@ -70,7 +70,7 @@ class FlagBrowser(QDialog):
     def show_coverage(self):
         self.coverage=QDialog(self);self.coverage.setWindowTitle('Flag audit coverage — read-only');self.coverage.resize(820,600)
         box=QVBoxLayout(self.coverage);text=QTextBrowser();box.addWidget(text)
-        text.setPlainText('AUDIT SCOPE\n\n'+'\n\n'.join(self.audit.notes)+'\n\nRUNTIME-INDEXED NATIVE CALLERS\n\n'+'\n'.join(f'{c["action"]} at CPU ${self.window.project.base_rom.at(c["address"]):06X}: '+c['explanation'] for c in self.audit.unresolved))
+        text.setPlainText('AUDIT SCOPE\n\n'+'\n\n'.join(self.audit.notes)+'\n\nRUNTIME-INDEXED NATIVE CALLERS\n\n'+'\n'.join(f'{c["action"]} at CPU ${self.browser.window.project.base_rom.at(c["address"]):06X}: '+c['explanation'] for c in self.audit.unresolved))
         self.coverage.show()
 
     def visit(self,item,*_):

@@ -42,7 +42,20 @@ def refuse_lost_entrances(p,areas,before):
     lost=list(dict.fromkeys(f'({x}, {y}) on {p.rom.areas[a].name}' for (a,r),(x,y) in before.items() if (a,r) not in after))
     if lost:raise FormatError('These entrances would lose their door tile: '+', '.join(lost)+'. Move them back or delete them first.')
 
-def slot_users(p,slot,ignore=()):
+def events_with(p,test,ignore=None):
+    """Names of the project's own and changed events that have such a step. ignore: a map whose people do not count."""
+    from .custom_events import walk
+    from .event_names import first_words,person
+    from .private_dialogue import owners,split_key
+    result=[]
+    for key,record in p.private_dialogues.items():
+        area=split_key(key)[0];who=owners(p,key)
+        if area!=ignore and who and any(map(test,walk(record.get('actions',[])))):result.append(f'the event of {person(p,area,who[0])} on {p.rom.areas[area].name}')
+    for entry,record in p.rebuilt_events.items():
+        if any(map(test,walk(record['actions']))):result.append(f'the event “{first_words(p,record["actions"],40) or f"{entry:06X}"}”')
+    return result
+
+def slot_users(p,slot,ignore=(),without=None):
     """Names of entrances, overworld places and scripts that use a new destination."""
     value=217+slot;result=[]
     for (kind,resource,index),v in p.edits.items():
@@ -56,7 +69,7 @@ def slot_users(p,slot,ignore=()):
         got,action=p.fixed('world_action',n)
         if got==value and action in ALIASED:result.append('the overworld place '+node_label(p,n))
     if any(b'\x2c'+bytes((value,action)) in bytes.fromhex(e['bytes']) for e in p.event_edits.values() for action in ALIASED):result.append('an edited event')
-    return result
+    return result+events_with(p,lambda n:n['kind']=='go_to' and n['command'] in ALIASED and n['value']==value,without)
 
 def refuse_users(what,users):
     if users:raise FormatError(f'{what} is still used by '+', '.join(dict.fromkeys(users))+'. Change or delete that first.')
@@ -114,7 +127,8 @@ def map_users(p,i):
     from .connections import Connections
     own={k for k,e in p.content['entrances'].items() if e['area']==i};ignore={coordinate_id(k) for k in own};result=[]
     # Its own entrances go with it, but others may borrow their destinations.
-    for slot in (p.newmaps[i]['entry'],*own):result+=slot_users(p,slot,ignore)
+    for slot in (p.newmaps[i]['entry'],*own):result+=slot_users(p,slot,ignore,i)
+    result+=events_with(p,lambda n:i in (n.get('actor_area'),n.get('speaker_area')),i)
     for k,e in p.content['entrances'].items():
         if k not in own and p.fixed('destination',destination_id(k))[0]==i:
             x,y=p.fixed('coordinate',coordinate_id(k))[:2];result.append(f'the entrance at ({x}, {y}) on {p.rom.areas[e["area"]].name}')
@@ -146,6 +160,7 @@ def remove_map(p,i):
         if isinstance(node,dict):return {k:down(v) if k in ('actor_area','speaker_area') else rename(v) for k,v in node.items()}
         return node
     p.private_dialogues={npc_key(down(split_key(k)[0]),split_key(k)[1]):rename(r) for k,r in p.private_dialogues.items() if split_key(k)[0]!=i}
+    p.rebuilt_events={k:rename(r) for k,r in p.rebuilt_events.items()}
     for c in (*p.content['sets'].values(),*p.content['entrances'].values()):c['area']=down(c['area'])
     for c in p.content['entrances'].values():c['target']=bytes((down(c['target'][0]),))+c['target'][1:]
     from .connections import Connections

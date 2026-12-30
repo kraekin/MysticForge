@@ -1,5 +1,5 @@
 """Creation controls for bounded expanded resources."""
-from PySide6.QtWidgets import QDialog,QVBoxLayout,QFormLayout,QLabel,QSpinBox,QComboBox,QPushButton,QMessageBox
+from PySide6.QtWidgets import QFormLayout,QSpinBox,QMessageBox
 from .expansion_editor import snapshot,restore,StructureCommand,show_expansion
 from .expanded_content import copy_metatiles,add_entrance
 

@@ -76,7 +76,9 @@ def choose(p,area,source):
     if not p.expanded:raise FormatError('This needs the 1 MiB ROM size (File, ROM size)')
     if not 0<=source<108 or p.base_rom.areas[source].layout_id==0:raise FormatError('Choose a field-map sprite set')
     if p.base_rom.areas[source].header[2]==255:raise FormatError('This configuration does not load a sprite set')
-    p.sprite_sets[area]={'data':original(p.base_rom,p.base_rom.areas[source].header[2]),'presets':[],'labels':[],'base':p.base_rom.areas[source].header[2]}
+    own=p.base_rom.areas[p.newmaps[area]['source'] if area in p.newmaps else area].header[2]
+    if p.base_rom.areas[source].header[2]==own:p.sprite_sets.pop(area,None)   # What the map has by itself.
+    else:p.sprite_sets[area]={'data':original(p.base_rom,p.base_rom.areas[source].header[2]),'presets':[],'labels':[],'base':p.base_rom.areas[source].header[2]}
     from .new_maps import sync_catalog
     sync_catalog(p);p.validate_expansion()
 

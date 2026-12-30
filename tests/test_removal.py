@@ -427,3 +427,39 @@ def test_shared_tiles_button(make_window):
     assert window.project.content['sets'] and editor.text().startswith('Use the shared')
     editor.click()
     assert window.project.document() == clean and editor.text().startswith('Give')
+
+
+# Steps of events lead to places too
+
+def test_a_place_that_an_event_leads_to_is_refused(expanded):
+    from ffmq_editor import event_tree
+    kaeli = expanded.base_rom.at(0x03da2f)
+    area, i = new_map(expanded), entrance(expanded)
+    index = add_npc(expanded, 16)
+    for slot, operation in ((i, lambda: removal.remove_entrance(expanded, i)), (expanded.newmaps[area]['entry'], lambda: removal.remove_map(expanded, area))):
+        steps = [{'kind': 'if_flag', 'flag': 5, 'then': [{'kind': 'go_to', 'command': 0, 'value': 217+slot}], 'otherwise': []}]
+        npc.assign_record(expanded, 16, index, {'actions': steps})
+        refused(expanded, operation, 'still used by the event of')
+        npc.assign_record(expanded, 16, index, {'actions': [{'kind': 'end'}]})
+        event_tree.change(expanded, kaeli, steps)
+        refused(expanded, operation, 'still used by the event “')
+        event_tree.restore(expanded, kaeli)
+    # Its own people go with the map.
+    own = add_npc(expanded, area)
+    npc.assign_record(expanded, area, own, {'actions': [{'kind': 'go_to', 'command': 0, 'value': 217+expanded.newmaps[area]['entry']}]})
+    removal.remove_map(expanded, area)
+    removal.remove_entrance(expanded, i)
+
+
+def test_changed_events_follow_maps_that_move_down(expanded):
+    from ffmq_editor import event_tree
+    kaeli = expanded.base_rom.at(0x03da2f)
+    first, second = new_map(expanded, 'One'), new_map(expanded, 'Two')
+    index = add_npc(expanded, second)
+    say = {'kind': 'say', 'text': 'Here', 'speaker': 'object', 'speaker_area': second, 'speaker_object': index}
+    event_tree.change(expanded, kaeli, [say])
+    refused(expanded, lambda: removal.remove_map(expanded, second), 'still used by the event “Here')
+    removal.remove_map(expanded, first)
+    expanded.validate_expansion()
+    assert expanded.rebuilt_events[kaeli]['actions'] == [say | {'speaker_area': first}]
+    expanded.build()

@@ -1,9 +1,6 @@
 """Create an empty independent field map using verified template settings."""
-from PySide6.QtWidgets import QDialog,QVBoxLayout,QFormLayout,QLabel,QLineEdit,QComboBox,QSpinBox,QPushButton
+from PySide6.QtWidgets import QDialog,QVBoxLayout,QFormLayout,QLabel,QLineEdit,QComboBox,QPushButton
 from .new_maps import create
-from PySide6.QtGui import QIcon,QPixmap
-from .render import qimage
-import numpy as np
 from .expanded_content_editor import commit
 
 def delete_map(w):

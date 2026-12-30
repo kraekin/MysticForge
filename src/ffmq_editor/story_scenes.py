@@ -62,10 +62,10 @@ def validate(p):
  for i in (0,1,5):
   expected=bytes(clean[i]);current=bytes(objects[i])
   if i==5:
-   if any((current[j]&mask)!=(expected[j]&mask) for j,mask in enumerate((255,255,192,192,255,255,255))):raise FormatError('The axe object identity or behavior changed. Restore it before editing this scene.')
-  elif current!=expected:raise FormatError('Kaeli or her mother moved or changed. This scene currently requires their original starting setup.')
+   if any((current[j]&mask)!=(expected[j]&mask) for j,mask in enumerate((255,255,192,192,255,255,255))):raise FormatError('The axe was changed, but this project has its own walking routes for Kaeli’s axe scene. Leave it, or open the scene in Events and choose More, Back to the original event.')
+  elif current!=expected:raise FormatError('Kaeli or her mother was changed, but this project has its own walking routes for the axe scene. Leave them, or open the scene in Events and choose More, Back to the original event.')
  if not isinstance(r['axe'],list) or len(r['axe'])!=2 or any(type(n) is not int for n in r['axe']):raise FormatError('Invalid axe position.')
- if tuple(r['axe'])!=xy(objects[5]):raise FormatError('The axe moved outside the scene editor. Reopen Kaeli’s axe scene to update its route.')
+ if tuple(r['axe'])!=xy(objects[5]):raise FormatError('This project has its own walking routes for Kaeli’s axe scene, and they lead to where the axe was. Leave it there, or open the scene in Events and choose More, Back to the original event.')
  approach=points(p,r['approach'],xy(objects[1]));back=points(p,r['return'],approach[-1])
  if approach[-1]!=(r['axe'][0],r['axe'][1]+1):raise FormatError('The approach must finish directly below the axe.')
  if back[-1]!=END:raise FormatError('The return route must finish at (10, 14) to preserve the remaining story.')
@@ -86,6 +86,14 @@ def protected(p,at,end):
  """Whether these addresses overlap the movement that the scene replaces."""
  entry,back=p.base_rom.at(ENTRY),p.base_rom.at(RETURN)
  return at<entry+len(ORIGINAL) and end>entry or at<back+3 and end>back
+
+def clear(p):
+ """The original routes, with the axe where they lead."""
+ if p.story_scene is None:return
+ from .project import Project
+ from .object_editor import field_changes
+ p.story_scene=None;x,y=xy(Project(p.base_rom).objects(AREA)[5])
+ for key,(_,value) in field_changes(p,AREA,5,{'X':x,'Y':y}).items():p.set(key,value)
 
 def writes(p):
  if p.story_scene is None:return []

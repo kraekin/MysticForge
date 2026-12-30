@@ -85,38 +85,32 @@ def encode_map(cells: bytes) -> bytes:
     """
     size=len(cells)
     if size>0x4000:raise FormatError("Layout is too large")
-    matches=[(0,0)]*size
-    positions={}
-    for pos in range(size):
-        triple=cells[pos:pos+3]
-        candidates=positions.setdefault(triple,[])
-        best_length,best_distance=0,0
-        for source in reversed(candidates):
-            distance=pos-source
-            if distance>256:break
-            length=0
-            while length<17 and pos+length<size and cells[pos+length]==cells[pos+length-distance]:
-                length+=1
-            if length>best_length:
-                best_length,best_distance=length,distance
-                if length==17:break
-        candidates.append(pos)
-        matches[pos]=(best_length,best_distance)
-    costs=[10**9]*(size+1);costs[size]=1 # terminator
+    if not size:return b"\x01\x00\x00"
+    # The longest match at each position, and the nearest of those that are equally long.
+    import numpy as np
+    data=np.frombuffer(cells,dtype=np.uint8);lengths=np.zeros(size,dtype=np.int64);distances=np.zeros(size,dtype=np.int64);where=np.arange(size)
+    for distance in range(1,min(256,size-1)+1):
+        # From each position, how far it is to the first byte that differs.
+        differs=np.where(data[distance:]!=data[:-distance],where[:size-distance],size-distance)
+        length=np.minimum(np.minimum.accumulate(differs[::-1])[::-1]-where[:size-distance],17)
+        longer=np.flatnonzero(length>lengths[distance:])+distance
+        lengths[longer]=length[longer-distance];distances[longer]=distance
+    lengths,distances=lengths.tolist(),distances.tolist()
+    # From the end: the cheapest way to write the rest, which starts with up to 15 literal bytes. To compare
+    # ways from different positions, plain and copied hold the cost plus the position it counts from.
+    never=10**9;costs=[never]*(size+1);costs[size]=1 # terminator
+    plain=[never]*(size+1);plain[size]=size+2;copied=[never]*(size+1)
     choice=[None]*size;refs=[None]*size
     for pos in range(size-1,-1,-1):
-        length,distance=matches[pos]
+        length=lengths[pos]
         if length>=3:
-            run=min(range(3,length+1),key=lambda n:costs[pos+n])
-            refs[pos]=(costs[pos+run]+2,run,distance)
-        for literal in range(min(15,size-pos)+1):
-            following=pos+literal
-            if literal and literal+1+costs[following]<costs[pos]:
-                costs[pos]=literal+1+costs[following];choice[pos]=(literal,0,0)
-            if following<size and refs[following] is not None:
-                ref_cost,run,distance=refs[following]
-                if literal+ref_cost<costs[pos]:
-                    costs[pos]=literal+ref_cost;choice[pos]=(literal,run,distance)
+            ahead=costs[pos+3:pos+length+1];least=min(ahead)
+            refs[pos]=(ahead.index(least)+3,distances[pos]);copied[pos]=least+2+pos
+        literal,backed=plain[pos+1:pos+16],copied[pos:pos+16]
+        a,b=min(literal),min(backed)
+        if a<b or a==b and literal.index(a)+1<=backed.index(b):choice[pos]=(literal.index(a)+1,0,0);total=a
+        else:n=backed.index(b);choice[pos]=(n,*refs[pos+n]);total=b
+        costs[pos]=total-pos;plain[pos]=total+1
     commands,literals=bytearray(),bytearray()
     pos=0
     while pos<size:

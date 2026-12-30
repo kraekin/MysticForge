@@ -170,23 +170,36 @@ class Listed:
 def triggers(p):
     """world event -> places that start it: map squares and overworld places."""
     from .connections import Connections
-    key=(tuple(sorted(p.flags)),tuple(sorted((k,v) for k,v in p.edits.items() if k[0] in ('coordinate','layout','properties','world_action'))),len(p.rom.areas))
+    key=(frozenset(p.flags),{k:v for k,v in p.edits.items() if k[0] in ('coordinate','layout','change','properties','world_action','world_node')},p.rom,repr((p.layout_bindings,p.content,p.layout_copies,p.world['nodes'])))
     cached=getattr(p,'_event_triggers',None)
     if cached is not None and cached[0]==key:return cached[1]
     result={};connections=Connections(p.rom);connections.project=p
     for area in p.rom.areas:
         if area.layout_id==0:continue
-        state=p.state(area.id,p.flags);raw=p.fixed('properties',p.tileset(area.id));props={(i,1):raw[i*2+1] for i in range(128)}
-        for destination,source in state.remaps:props[destination,1]=props[source,1]
-        for e in connections.for_area(area.id,state,props):
+        raw=p.fixed('properties',p.tileset(area.id));props={(i,1):raw[i*2+1] for i in range(128)}
+        for action in p.rom.area_actions[area.id]:
+            if action.opcode==0x23 and action.flag in p.flags:
+                for destination,source in p.rom.remaps(action.value):props[destination,1]=props[source,1]
+        if 0x88 not in props.values():continue   # Most maps have no square that starts an event.
+        for e in connections.for_area(area.id,p.state(area.id,p.flags),props,8):
             if e.action==8 and e.source is not None and e.value<80:result.setdefault(e.value,[]).append((area.id,e.x,e.y))
     for node in range(0x16,0x38):
         value,action=p.fixed('world_action',node)
         if action==8 and value<80:result.setdefault(value,[]).append((0,*p.fixed('world_node',node)))
+    if cached is not None and cached[1]==result:result=cached[1]
     p._event_triggers=(key,result);return result
 
+# What these change has no part in the list of events, except where squares start one: see triggers.
+SCENERY={'layout','change','properties','coordinate','terrain_graphic','metatile_graphics','metatile_attributes','palette','battle_graphic','world_route','world_gate'}
+
 def listing(p):
-    """Every event: what people say, scenes, and pieces that events share."""
+    """Every event: what people say, scenes, and pieces that events share. The same list as before if nothing in it changed."""
+    places=triggers(p);key=(places,p.rom,{k:v for k,v in p.edits.items() if k[0] not in SCENERY},repr((p.private_dialogues,p.rebuilt_events,p.event_edits,p.story_scene,p.sprite_sets,p.setup_labels)))
+    cached=getattr(p,'_event_listing',None)
+    if cached is None or cached[0]!=key:cached=p._event_listing=(key,_listing(p,places))
+    return cached[1]
+
+def _listing(p,places):
     from .scene_registry import available
     result={};rom=p.base_rom;names={s.entry:s for s in available(rom)}
     def add(key,kind,actions,title=''):
@@ -205,7 +218,7 @@ def listing(p):
                 key=('event',entry)
                 if key not in result:add(key,'person',steps(p,entry),names[entry].title if entry in names else '').changed=T.is_changed(p,entry)
             result[key].areas.add(area.id);result[key].people.append((area.id,index))
-    places=triggers(p);opening=opening_entry(rom)
+    opening=opening_entry(rom)
     for entry,numbers in [(opening,()),*sorted({world_entry(rom,i):[j for j in range(80) if world_entry(rom,j)==world_entry(rom,i)] for i in range(80)}.items())]:
         if entry is None or ('event',entry) in result:continue
         item=add(('event',entry),'scene',steps(p,entry),names[entry].title if entry in names else '');item.changed=T.is_changed(p,entry)

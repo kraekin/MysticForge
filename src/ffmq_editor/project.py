@@ -5,7 +5,7 @@ import json
 import os
 import tempfile
 
-from .rom import Rom, FormatError, encode_map, decode_map
+from .rom import Rom, FormatError, decode_map
 from .versions import release_of
 from .resources import span
 
@@ -248,22 +248,30 @@ class Project:
     def objects(self, area_id):
         area=self.rom.areas[area_id]
         count=self.get(("object_count",area.offset,0)) if area.offset in self.rom.structural_object_sets else len(area.objects)
-        return tuple(bytes(self.get(self.object_key(area_id,i,b)) for b in range(7))
-                     for i in range(count))
+        result=[]
+        for i in range(count):
+            kind,resource,first=self.object_key(area_id,i,0)
+            if kind=="object" and resource in self.rom.object_references:result.append(self.overlay(kind,resource,resource,7))
+            else:result.append(bytes(self.get((kind,resource,first+b)) for b in range(7)))
+        return tuple(result)
+
+    def overlay(self,kind,resource,offset,size):
+        """A record of the ROM, read whole, with the edits laid over it."""
+        data=self.rom.data[offset:offset+size]
+        for i in range(size):
+            value=self.edits.get((kind,resource,i))
+            if value is not None:data=data[:i]+bytes((value,))+data[i+1:]
+        return data
 
     def fixed(self,kind,resource):
+        if kind=="coordinate" and resource in self.rom.coordinate_offsets:return self.overlay(kind,resource,resource,3)
         from .expanded_content import KINDS,entrance_index
         from .new_maps import destination
         if kind=="destination" and destination(self,resource) is not None:return bytes(self.get((kind,resource,i)) for i in range(3))
         size=({"world_node":2,"world_gate":4,"world_action":2}[kind] if kind in ("world_node","world_gate","world_action") and resource in self.world["nodes"] else None)
         size=size if size is not None else KINDS[kind][1] if kind in KINDS and resource in self.content['sets'] else 3 if kind=="coordinate" or (kind=='destination' and entrance_index(resource,0x210000) in self.content['entrances']) else self.rom.route_sizes[resource] if kind=="world_route" else span(kind,resource)[1]
         if kind not in ("coordinate","world_route") and not (kind in KINDS and resource in self.content['sets']) and not (kind=='destination' and entrance_index(resource,0x210000) is not None) and not (kind in ("world_node","world_gate","world_action") and resource in self.world["nodes"]):
-            # An ordinary ROM record: read it whole, then lay the edits over it.
-            offset,size=span(kind,resource);data=bytearray(self.rom.data[offset:offset+size])
-            for i in range(size):
-                value=self.edits.get((kind,resource,i))
-                if value is not None:data[i]=value
-            return bytes(data)
+            return self.overlay(kind,resource,*span(kind,resource))
         return bytes(self.get((kind,resource,i)) for i in range(size))
 
     def state(self, area_id: int, flags=None) -> StateView:

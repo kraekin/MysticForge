@@ -106,10 +106,10 @@ class DialoguePreview(QDialog):
     def __init__(self,parent,text,rom):
         super().__init__(parent);self.setWindowTitle('Dialogue preview — read-only');self.resize(800,360)
         self.rom=rom
-        box=QVBoxLayout(self);note=QLabel('Letters, word wrap and pages follow the game’s standard message box. The player presses a button between pages. Names and numbers are samples and colors are approximate; some scenes use other windows.');note.setWordWrap(True);box.addWidget(note)
+        box=QVBoxLayout(self);note=QLabel('Letters, word wrap and pages follow the game’s standard message box. The player presses a button between pages. Names and numbers are samples and colours are approximate; some scenes use other windows.');note.setWordWrap(True);box.addWidget(note)
         self.display=QLabel();self.display.setAlignment(Qt.AlignmentFlag.AlignCenter);box.addWidget(self.display,1)
         self.pages=layout_message(rom,text)
-        bar=QHBoxLayout();box.addLayout(bar);self.page=QComboBox();self.page.addItems([f'Page {i+1} / {len(self.pages)}' for i in range(len(self.pages))]);bar.addWidget(self.page)
+        bar=QHBoxLayout();box.addLayout(bar);self.page=QComboBox();self.page.addItems([f'Page {i+1} / {len(self.pages)}' for i in range(len(self.pages))]);bar.addWidget(self.page);bar.addStretch(1)
         close=QPushButton('Close');close.clicked.connect(self.close);bar.addWidget(close);self.page.currentIndexChanged.connect(self.render);self.render(0)
 
     def render(self,index):

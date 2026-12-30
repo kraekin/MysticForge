@@ -24,17 +24,30 @@ class StructureCommand(QUndoCommand):
     def undo(self):self.apply(self.before)
     def redo(self):self.apply(self.after)
 
+def needs_room(p):
+    """What only fits in 1 MiB, and how to be rid of it."""
+    from .private_dialogue import owners,split_key
+    name=lambda a:p.rom.areas[a].name
+    def some(items):items=list(dict.fromkeys(items));return ', '.join(items[:3])+(f' and {len(items)-3} more' if len(items)>3 else '')
+    # Events whose NPC was removed do not count: nobody can see or delete them.
+    talking=[name(split_key(key)[0]) for key in p.private_dialogues if owners(p,key)];own=[a for a in p.layout_bindings if a not in p.newmaps]
+    crowded=[r for (k,r,i),v in p.edits.items() if k=='object_count' and v>p.rom.object_capacities[r]];sprites=[a for a in p.sprite_sets if a not in p.newmaps];spots=p.world.get('names',{})
+    rows=((p.newmaps,'New maps: '+some(name(a) for a in p.newmaps)),(own,'Terrain of its own: '+some(map(name,own))+' (Use the shared terrain again)'),
+        (p.content['sets'],'A tile set of its own: '+some(name(c['area']) for c in p.content['sets'].values())+' (Tile graphics, Used on)'),
+        (p.content['entrances'],'New entrances: '+some(name(e['area']) for e in p.content['entrances'].values())),
+        (sprites,'Other sprites: '+some(map(name,sprites))+' (choose the first sprite set of that map again)'),
+        (crowded,'More objects than the map had: '+some(a.name for a in p.rom.areas if a.offset in crowded)),
+        (talking,'People with an event of their own: '+some(talking)),(p.rebuilt_events or p.story_scene,'Changed events (Events, Changed, then More, Back to the original event)'),
+        (p.world['nodes'],f'New overworld locations: {len(p.world["nodes"])}'),(p.world['routes'],f'Changed overworld routes: {len(p.world["routes"])}'),(spots,'Renamed overworld locations: '+some(spots.values())),
+        (p.landmarks is not None and len(p.landmarks)>143,'More than 143 pictures on the overworld'))
+    return [text for here,text in rows if here]
+
 def set_expansion(w,enabled):
     if not w.confirm_database_edits():return False
     w.end_stroke();p=w.project
     if p.expanded==enabled:return True
-    from .expanded_content import active
-    from .world_expansion import active as world_active
-    from .private_dialogue import owners
-    # Events whose NPC was removed do not count: nobody can see or delete them.
-    talking=any(owners(p,key) for key in p.private_dialogues)
-    if not enabled and (p.rebuilt_events or p.story_scene or talking or p.layout_copies or active(p) or world_active(p) or (p.landmarks is not None and len(p.landmarks)>143)):
-        QMessageBox.information(w,'ROM size','This project has maps, events or objects that only fit in 1 MiB. Delete them first, or keep that size.');return False
+    found=[] if enabled else needs_room(p)
+    if found:QMessageBox.information(w,'ROM size','This project has things that only fit in 1 MiB:\n\n'+'\n'.join('• '+t for t in found)+'\n\nDelete or undo them first, or keep that size.');return False
     from .expanded_content_editor import commit
     def change():
         if not enabled:p.private_dialogues={}

@@ -22,6 +22,8 @@
 
 ### Dec 29, 2026
 * **Tile Graphics:** One window for drawing the tiles of a map (Graphics menu → *Tile graphics…*, Ctrl+T). Draw straight on the whole tile, on its own, next to itself or in its place on the map, see which other tiles and maps change with it, put tiles together from other pieces, and export or import one tile or all of them as a PNG.
+* **Fixes:** Item rewards of battlefields now reach the exported ROM. The Events window keeps text that cannot be stored yet, follows undo and other opened projects, and no longer accepts endless loops. Deleting a map also looks at your own events. Windows fit small screens.
+* **Speed:** Events, the script list and painting with other windows open are two to six times faster.
 
 ### Oct 30, 2026
 * **Battle Enemy Graphics:** Draw the large enemies of the battles (Graphics menu → *Battle enemy graphics…*). Every enemy is shown in all its poses with the colours of the game. Paint tile by tile, or export a pose as a PNG and import it again.

@@ -20,7 +20,7 @@ SCENES = (
  Scene('Hill of Destiny — opening',0x03F862,12,'opening',0,
        'Opening dialogue, walks and audio. Jumping, sinking terrain and special routines remain protected.'),
  Scene('Kaeli — axe conversation',0x03DA2F,16,'npc',0x15,
-       'Kaeli’s house. Use the axe and actor routes tab for the coordinated Kaeli/mother route edit.'),
+       'Kaeli’s house. The steps of Kaeli, her mother and the axe belong together.'),
  Scene('Level Forest — Kaeli and the Minotaur',0x03BCD1,13,'world',2,
        'Minotaur encounter and Kaeli’s poisoning aftermath. Battle, map changes and native choreography remain protected.'),
  Scene('Bone Dungeon — Tristam opens the sealed door',0x03BDDC,19,'world',3,

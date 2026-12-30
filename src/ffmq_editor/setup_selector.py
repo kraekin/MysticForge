@@ -2,7 +2,7 @@
 from html import escape
 from .ui_kit import mark
 from PySide6.QtCore import Qt,QRectF
-from PySide6.QtWidgets import (QWidget,QToolButton,QDialog,QVBoxLayout,QHBoxLayout,
+from PySide6.QtWidgets import (QWidget,QDialog,QVBoxLayout,QHBoxLayout,
     QLabel,QPushButton,QTabWidget,QTextBrowser,QTreeWidget,QTreeWidgetItem,QApplication,QLineEdit,QPlainTextEdit,QSizePolicy)
 from .map_setups import info,audit,catalogue
 
@@ -73,7 +73,7 @@ def show_details(w):
         tree.clear()
         for e in record.get('incoming',[]):
             source=(p.rom.areas[e['source_area']].name+' · '+info(p,e['source_area'])['name']) if e['kind']=='entrance' else f'Event ${e["address"]:06X}'
-            item=QTreeWidgetItem([source,str(tuple(e.get('source_xy',()))),str(tuple(e['arrival'])),'Coordinate-backed trigger' if e['kind']=='entrance' else 'Decoded field command'])
+            item=QTreeWidgetItem([source,str(tuple(e['source_xy'])) if e.get('source_xy') else '—',str(tuple(e['arrival'])),'Coordinate-backed trigger' if e['kind']=='entrance' else 'Decoded field command'])
             item.setData(0,Qt.ItemDataRole.UserRole,e);item.setToolTip(3,'Preview samples: '+', '.join(e.get('samples',[])) if e['kind']=='entrance' else 'Execution depends on event callers and branches.');tree.addTopLevelItem(item)
         if not record.get('incoming'):tree.addTopLevelItem(QTreeWidgetItem(['No static incoming link found. Runtime entry remains possible.']))
     # The stored catalogue was made from USA 1.0; its event addresses differ in 1.1.

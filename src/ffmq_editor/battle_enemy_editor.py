@@ -10,7 +10,7 @@ from .pixel_editor import PixelCanvas
 from .pixels import encode_3bpp
 from .png_art import fit,read_png,write_png
 from .render import decode_3bpp,qimage
-from .ui_kit import COLORS,L,M,XL,set_margins
+from .ui_kit import COLORS,L,M,XL,scrolled,set_margins
 
 THUMB=48;TILE_COLUMNS=16;BACKGROUND='#4e5661'
 
@@ -44,10 +44,10 @@ class BattleEnemyWindow(QMainWindow):
     def __init__(self,w):
         super().__init__(w);self.w=w;self.loading=False;self.resource=None;self.color=1;self.clipboard=None;self.pixels=np.zeros((8,8),dtype=np.uint8);self.colors=[(0,0,0)]*8
         base=w.project.base_rom.data;self.enemies=[read(base,i) for i in range(ENEMIES)];self.drawn={};self.cells={};self.columns=self.rows=1
-        self.setWindowTitle('Battle enemy graphics');self.setMinimumSize(980,690);self.resize(1360,800)
+        self.setWindowTitle('Battle enemy graphics');self.setMinimumSize(940,600);self.resize(1360,800)
         root=QWidget();self.setCentralWidget(root);box=set_margins(QVBoxLayout(root),XL,L)
         self.split=QSplitter();self.split.setHandleWidth(L);self.split.setChildrenCollapsible(False);box.addWidget(self.split,1)
-        self.split.addWidget(self._build_list());self.split.addWidget(self._build_picture());self.split.addWidget(self._build_tile())
+        self.split.addWidget(self._build_list());self.split.addWidget(self._build_picture());self.split.addWidget(scrolled(self._build_tile()))
         for i in range(3):self.split.setStretchFactor(i,int(i==1))
         self.split.setSizes([230,744,330])
         self.feedback=QLabel('Changes apply at once and can be undone.');self.feedback.setWordWrap(True);box.addWidget(self.feedback)

@@ -1,6 +1,6 @@
 """Verified fixed database spans and lossless field edits, the same in both versions."""
 from dataclasses import dataclass
-from .rom import pc,FormatError
+from .rom import FormatError
 from .events import text_fragment
 
 TABLES={
@@ -47,7 +47,9 @@ class Field:
         return value if self.mask is None else (value&self.mask)//(self.mask&-self.mask)
     def encode(self,raw,value):
         data=bytearray(raw)
-        if self.text:part=encode_name(value,self.size)
+        if self.text:
+            # $06 looks like a space here. Where the name had one and still has a space, it stays.
+            part=bytes(6 if new==0xff and old==6 else new for new,old in zip(encode_name(value,self.size),raw[self.offset:self.offset+self.size]))
         else:
             old=int.from_bytes(raw[self.offset:self.offset+self.size],'little')
             mask=self.mask if self.mask is not None else (1<<(8*self.size))-1

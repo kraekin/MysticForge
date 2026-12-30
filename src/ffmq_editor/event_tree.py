@@ -177,10 +177,10 @@ class Flow:
                 if not known:continue
                 new=frozenset.intersection(*known)|{a}
                 if new!=post[a]:post[a]=new;changed=True
-        result={}
+        result={};sizes={a:len(places or ()) for a,places in post.items()}
         for a in order:
             choices=(post[a] or frozenset())-{a}
-            if choices:result[a]=max(choices,key=lambda t:len(post[t]))
+            if choices:result[a]=max(choices,key=sizes.__getitem__)
         return result
     def reach(self,at,stops):
         seen=set();todo=[at]
@@ -284,12 +284,17 @@ def _original(p,entry):
     bare=copy(p);bare.rebuilt_events={};return read(bare,entry)
 
 def restore(p,entry):
+    from . import story_scenes as scene
     p.rebuilt_events.pop(entry,None);rows=scan(p.base_rom,entry)
+    if p.base_rom.at(scene.ENTRY) in rows:scene.clear(p)
     for at in list(p.event_edits):
         if at in rows:del p.event_edits[at]
 
 def is_changed(p,entry):
-    return entry in p.rebuilt_events or bool(p.event_edits) and entry>>16==3 and entry not in dict(fragments(p.base_rom)) and any(at in p.event_edits for at in scan(p.base_rom,entry))
+    from . import story_scenes as scene
+    if entry in p.rebuilt_events:return True
+    if not (p.event_edits or p.story_scene) or entry>>16!=3 or entry in dict(fragments(p.base_rom)):return False
+    rows=scan(p.base_rom,entry);return any(at in rows for at in p.event_edits) or bool(p.story_scene) and p.base_rom.at(scene.ENTRY) in rows
 
 def call_targets(actions):
     from .custom_events import branches
@@ -297,17 +302,30 @@ def call_targets(actions):
         if node.get('kind') in ('call_event','continue_event'):yield node['target']
         for key,_ in branches(node):yield from call_targets(node[key])
 
+def comes_back(p,entry,changed):
+    """Whether an event leads to itself, also by way of events that are as the game has them."""
+    cache=p.base_rom.__dict__.setdefault('_event_targets',{});seen=set();pending=[entry]
+    while pending:
+        at=pending.pop()
+        if at in changed:targets=call_targets(changed[at]['actions'])
+        else:
+            if at not in cache:
+                try:cache[at]=frozenset(call_targets(_original(p,at)))
+                except FormatError:cache[at]=frozenset()
+            targets=cache[at]
+        for target in targets:
+            if target==entry:return True
+            if target not in seen:seen.add(target);pending.append(target)
+    return False
+
 NAME='Changed event $'
 
 def writes(p,cursor):
     if not isinstance(p.rebuilt_events,dict):raise FormatError('Invalid event table.')
-    def visit(entry,path):
-        if entry in path:raise FormatError('An event would call itself again and again.')
-        for target in call_targets(p.rebuilt_events[entry]['actions']):
-            if target in p.rebuilt_events:visit(target,path+(entry,))
     result=[];hooked={}
     for entry,record in sorted(p.rebuilt_events.items()):
-        raw=compile_record(p,entry,record,cpu_address(cursor));visit(entry,())
+        raw=compile_record(p,entry,record,cpu_address(cursor))
+        if comes_back(p,entry,p.rebuilt_events) and not comes_back(p,entry,{}):raise FormatError('An event would call itself again and again.')
         if cursor+len(raw)>0x100000:raise FormatError('There is no room left for more or longer events.')
         size=stub_size(p,entry);address=cpu_address(cursor);result.append((cursor,raw,f'{NAME}{entry:06X}'))
         # The game looks at the first byte: unless it is $04, talking opens a message box. Keep that.

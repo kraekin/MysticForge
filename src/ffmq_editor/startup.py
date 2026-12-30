@@ -76,8 +76,8 @@ class WelcomeWindow(QMainWindow):
             self.status.setText('Your last project or its original ROM has moved. Choose Continue last project to locate it, or open another one.')
     def find_rom(self):
         _,remembered=last_session()
-        for candidate in (self.rom_path,remembered,*(application_dir()/name for name in ROM_NAMES)):
-            if candidate and Path(candidate).is_file():return Path(candidate)
+        for candidate in (self.rom_path,remembered,*map(remembered_rom,RELEASES),*(application_dir()/name for name in ROM_NAMES)):
+            if candidate and file_release(candidate):return Path(candidate)
         return self.choose_rom_path()
     def choose_rom_path(self):
         path=ask_rom(self)

@@ -5,7 +5,7 @@ from .panels import HexBox,Page,flag_text,Technical,form,heading,hint,row,stacke
 from .ui_kit import narrow,set_margins
 from .world import DIRECTIONS,points,position,gate,available,validate
 from .resources import changes
-from .world_expansion import routes,route_data,nodes,node_label
+from .world_expansion import routes,route_data,nodes
 
 class PlaceField(QComboBox):
     """A location by name, with the value interface of a number field."""
@@ -100,7 +100,8 @@ class WorldEditor(QWidget):
         if p.expanded:
             from .expanded_content_editor import commit
             def edit():
-                p.world['routes'][r.node*4+r.direction]=raw
+                if r.node<=56 and raw==p.fixed('world_route',r.offset):p.world['routes'].pop(r.node*4+r.direction,None)   # As it was.
+                else:p.world['routes'][r.node*4+r.direction]=raw
                 p.set(('world_gate',r.node,r.direction),self.flag.value())
             commit(self.window,edit,'Edit expanded overworld route');return
         edits=changes(p,"world_route",r.offset,raw)

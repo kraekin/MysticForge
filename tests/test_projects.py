@@ -194,3 +194,14 @@ def test_dialogue_accepts_typed_quotes(base_rom):
     from ffmq_editor.event_editing import encode_text, tokens
     assert tokens(base_rom, encode_text(base_rom, '"Hello" and "bye"')) == '“Hello” and “bye”'
     assert tokens(base_rom, encode_text(base_rom, 'Don’t')) == "Don't"
+
+
+def test_battlefield_rewards_are_exported(expanded):
+    """Also when the overworld tables move, because the rewards are part of one of them."""
+    from ffmq_editor.world_expansion import ACTIONS, rename_spot
+    for number, value in ((0, 0x22), (19, 0x35)):
+        expanded.set(('battlefield', number, 0), value)
+    rename_spot(expanded, 30, 'Test')
+    built = expanded.build()[0]
+    for number in range(20):
+        assert built[ACTIONS+number*2:ACTIONS+number*2+2] == expanded.fixed('battlefield', number)

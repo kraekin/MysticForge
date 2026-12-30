@@ -1,6 +1,5 @@
 """Prevent accidental field triggers when painting ordinary scenery."""
 import numpy as np
-from .rom import pc
 
 def scenery_value(w,old,new):
     if old==new or w.paint_triggers.isChecked():return new

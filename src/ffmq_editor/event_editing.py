@@ -75,7 +75,7 @@ def atom_bytes(atom):
         if name=='Glyph' and 0x80<=index<=255:return bytes([index])
         if name=='Draw glyph' and 0x80<=index<=255:return bytes([5,0x75,index])
         if name in NAME_OPS and index<NAME_OPS[name][1]:return bytes([NAME_OPS[name][0],index])
-    raise FormatError(f'Unsupported character or token: {atom!r}. Use the token picker or game glyph reference.')
+    raise FormatError(f'The game does not know {atom}. Names and signs that it has are under Insert.' if len(atom)>1 else f'The game has no letter or sign “{atom}”. Change or remove it.')
 
 def encode_text(rom,text):
     cache=rom.__dict__.setdefault('_encoded_text',{});key=(id(rom.data),text)
@@ -185,8 +185,8 @@ def pristine(rom):return sha256(rom.data).hexdigest()==rom.release.sha256
 
 def index(project):
     base=project.base_rom;cached=getattr(base,'_event_edit_index',None)
-    if not pristine(base):raise FormatError('Event editing requires the verified original base ROM')
     if cached is None or cached[0] is not base.data:
+        if not pristine(base):raise FormatError('Event editing requires the verified original base ROM')
         cached=(base.data,EditIndex(base));base._event_edit_index=cached
     return cached[1]
 
@@ -220,7 +220,7 @@ def replacement(project,segment,value):
         from .scene_commands import replace
         if project.story_scene:
             from .story_scenes import protected
-            if protected(project,segment.address,segment.address+len(segment.raw)):raise FormatError('Use Kaeli’s axe scene editor for this overridden movement.')
+            if protected(project,segment.address,segment.address+len(segment.raw)):raise FormatError('This project has its own walking routes for Kaeli’s axe scene, which replace this movement. Open the scene in Events and choose More, Back to the original event, to change it here.')
         return replace(project,segment.raw,value)
     if segment.kind=='text':
         if not isinstance(value,str):raise FormatError('Dialogue must be text')

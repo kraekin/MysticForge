@@ -2,7 +2,6 @@
 from PySide6.QtWidgets import QWidget,QVBoxLayout,QLabel,QSpinBox,QPushButton,QComboBox,QCheckBox
 from .panels import HexBox,Note,Page,Technical,form,heading,hint,stacked
 from .ui_kit import narrow,set_margins
-from .resources import terrain_passage
 
 class PropertyEditor(QWidget):
     def __init__(self,window):

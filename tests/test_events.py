@@ -32,7 +32,9 @@ def test_every_event_does_the_same_after_a_round_trip(project, part):
     for entry in entries[part::4]:
         project.rebuilt_events = {}
         project.rebuilt_events[entry] = {'actions': tree.read(project, entry)}
-        compare(project.base_rom, entry, event_rom(project), entry)
+        rom = event_rom(project)
+        # Short events are entered through a table, not by a jump at their old address.
+        compare(project.base_rom, entry, rom, rom.event_redirects.get(entry, entry))
 
 
 def test_changing_an_event_and_back_leaves_no_trace(expanded):
@@ -359,3 +361,240 @@ def test_double_click_on_a_person(make_window, mouse, qapp):
     main.open_cell(obj[3] & 63, obj[2] & 63)
     assert main.event_window.isVisible() and main.event_window.who == KAELI
     main.event_window.close()
+
+
+# What is typed or shown stays true
+
+def bad_message(events):
+    """A message in the first event that the game cannot show."""
+    path = select(events, 'I can help you with that')
+    events.form.message.setPlainText('Many words, and then 漢.')
+    return path
+
+
+def test_an_event_undone_while_the_window_is_closed(events):
+    main, before = events.main, len(events.actions)
+    events.add_message()
+    events.close()
+    main.stack.undo()
+    window = ew.show_events(main)
+    assert window is events and len(window.actions) == before
+    window.duplicate()
+    assert len(tree.read(events.project, kaeli(events.project))) == before+1
+
+
+def test_a_message_that_cannot_be_stored_is_kept(events, qapp):
+    path = bad_message(events)
+    other = events.items[(0,)]
+    events.tree.setCurrentItem(other)
+    qapp.processEvents()
+    assert events.path == path and events.tree.currentItem() is events.items[path]
+    assert '漢' in events.form.message.toPlainText() and '漢' in events.error.text()
+    for action in (events.duplicate, events.add_message, events.redo, lambda: events.move(1)):
+        action()
+        assert '漢' in events.form.message.toPlainText() and events.main.stack.isClean()
+    events.form.message.setPlainText('Many words.')
+    events.tree.setCurrentItem(other)
+    assert 'Many words.' in texts(events) and events.path == (0,) and not events.error.text()
+
+
+def test_leaving_asks_about_a_message_that_cannot_be_stored(events, messages, save_as, folder, qapp):
+    main = events.main
+    bad_message(events)
+    messages.answer = QMessageBox.StandardButton.Cancel
+    save_as(folder/'asked.json')
+    key = events.key
+    for leave in (main.save_project, main.export_rom, events.close, lambda: ew.open_person(main, 16, 0)):
+        messages.clear()
+        leave()
+        qapp.processEvents()
+        assert [kind for kind, _ in messages] == ['question'] and events.isVisible() and events.key == key
+        assert '漢' in events.form.message.toPlainText()
+    assert not (folder/'asked.json').exists()
+    messages.answer = QMessageBox.StandardButton.Discard
+    assert main.save_project() and (folder/'asked.json').exists()
+    assert not events.error.text() and '漢' not in events.form.message.toPlainText()
+
+
+def test_undo_and_delete_with_a_message_that_cannot_be_stored(events):
+    before = len(events.actions)
+    bad_message(events)
+    events.undo()
+    assert events.pending is None and 'I can help' in events.form.message.toPlainText() and not events.error.text()
+    bad_message(events)
+    events.delete()
+    assert len(events.actions) == before-1 and not events.error.text()
+
+
+def test_typing_survives_a_change_in_the_main_window(events):
+    path = select(events, 'I can help you with that')
+    events.form.message.setPlainText('Half a sen')
+    main = events.main
+    from ffmq_editor.app import EditCommand
+    main.stack.push(EditCommand(main, {('layout', main.project.layout_id(16), 0): (main.project.get(('layout', main.project.layout_id(16), 0)), 5)}, 'Paint'))
+    assert events.path == path and events.form.message.toPlainText() == 'Half a sen'
+    events.flush()
+    assert 'Half a sen' in texts(events)
+
+
+def test_a_setting_changed_during_play_belongs_to_its_step(events):
+    path = select(events, 'walks 2 tiles up')
+    events.play()
+    events.play_next()
+    assert events.path != path
+    events.form.set('tiles', tiles=5)
+    assert events.playing is None and events.path == path and ew.at(events.actions, path)['tiles'] == 5
+    assert not events.error.text()
+
+
+def test_deleting_during_play(events, qapp):
+    before = len(events.actions)
+    events.tree.setCurrentItem(events.items[(0,)])
+    events.play()
+    events.delete()
+    assert len(events.actions) == before-1 and events.playing is None
+    events.play_next()
+    events.play()
+    turn = events.turn
+    events.halt()
+    events.play()
+    left = list(events.playing)
+    events.read_page(99, turn)   # A page of the first run comes too late.
+    assert events.playing == left
+    events.stop()
+
+
+def test_moving_on_quickly_changes_only_the_step_that_was_typed_in(events, qapp):
+    """The boxes of the last step are still there for a moment, and used to report into the next one."""
+    path = select(events, 'walks 2 tiles up')
+    from PySide6.QtWidgets import QSpinBox
+    box = next(b for b in events.form.findChildren(QSpinBox) if b.suffix().startswith(' tile'))
+    message = select(events, 'I can help you with that')
+    old = events.form.message
+    box.setValue(9)
+    events.tree.setCurrentItem(events.items[path])
+    old.setPlainText('Too late')
+    events.flush()
+    qapp.processEvents()
+    assert events.main.stack.isClean() and not events.error.text() and message in events.items
+
+
+def test_a_number_that_is_still_being_typed_is_saved(events, qapp):
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QSpinBox
+    path = select(events, 'walks 2 tiles up')
+    box = next(b for b in events.form.findChildren(QSpinBox) if b.suffix().startswith(' tile'))
+    events.activateWindow()
+    box.setFocus()
+    box.selectAll()
+    QTest.keyClicks(box, '4')
+    qapp.processEvents()
+    if qapp.focusWidget() is None:
+        pytest.skip('this display gives nobody the focus')
+    events.flush()
+    assert ew.at(events.actions, path)['tiles'] == 4
+
+
+def test_ctrl_s_saves_the_project(events, save_as, folder):
+    events.add_message()
+    save_as(folder/'saved.json')
+    events.save()
+    assert (folder/'saved.json').exists() and events.main.stack.isClean()
+
+
+def test_the_person_whose_event_is_open_is_removed(make_window):
+    main = make_window(16, True)
+    index = add_npc(main.project, 16, ident=125)
+    window = ew.open_person(main, 16, index)
+    main.tool.setCurrentText('Objects')
+    main.object_editor.list.setCurrentRow(index)
+    main.object_editor.remove.trigger()
+    assert len(main.project.objects(16)) == index
+    assert window.key is None and window.who is None and not window.actions
+    main.stack.undo()
+    assert ew.key_of(main.project, 16, index) == ('own', 16, main.project.objects(16)[index][1])
+    assert ew.key_of(main.project, 16, 99) is None and ew.key_of(main.project, 200, 0) is None
+    window.close()
+
+
+def test_a_copied_person_can_say_something_else(make_window):
+    main = make_window(16, True)
+    project = main.project
+    first = add_npc(project, 16, ident=125)
+    window = ew.open_person(main, 16, first)
+    ident = project.objects(16)[first][1]
+    second = add_npc(project, 16, ident=ident, x=7)
+    window.project_changed()
+    window.open(('own', 16, ident), (16, second))
+    assert not window.own.isHidden()
+    window.separate()
+    assert window.who == (16, second) and window.own.isHidden() and not window.error.text()
+    window.form.message.setPlainText('Something else.')
+    window.flush()
+    said = [npc.record_for(project, 16, project.objects(16)[i])['actions'][0]['text'] for i in (first, second)]
+    assert said == ['Hello!', 'Something else.']
+    window.close()
+
+
+def test_separating_someone_who_speaks_in_a_scene_asks_first(make_window, messages):
+    main = make_window(0x20, True)
+    project = main.project
+    messages.answer = QMessageBox.StandardButton.No
+    window = ew.show_events(main, ew.key_of(project, 0x20, 3), (0x20, 3))
+    messages.clear()
+    window.separate()
+    assert [kind for kind, _ in messages] == ['question'] and window.key[0] == 'event' and main.stack.isClean()
+    messages.answer = QMessageBox.StandardButton.Yes
+    window.separate()
+    assert window.key[0] == 'own'
+    window.close()
+
+
+def test_a_message_of_the_game_pasted_into_an_own_event(make_window):
+    main = make_window(16, True)
+    index = add_npc(main.project, 16, ident=125)
+    window = ew.open_person(main, *KAELI)
+    copied = []
+    for path, item in window.items.items():
+        if type(path[-1]) is int and ew.at(window.actions, path)['kind'] == 'text':
+            window.tree.setCurrentItem(item)
+            window.copy()
+            copied.append(ew.EventWindow.clipboard)
+    hero = [{'kind': 'text', 'text': 'Me.', 'box': 1, 'ref': 0}]
+    command = [{'kind': 'command', 'source': 0x03ffff}]
+    ew.open_person(main, 16, index)
+    for steps in [*copied, hero]:
+        ew.EventWindow.clipboard = steps
+        window.paste()
+        assert not window.error.text()
+    assert all(n['kind'] == 'say' for n in window.actions) and window.actions[-1]['speaker'] == 'hero'
+    main.project.build()
+    count = len(window.actions)
+    ew.EventWindow.clipboard = command
+    window.paste()
+    assert 'copied from' in window.error.text() and len(window.actions) == count
+    window.close()
+
+
+def test_events_that_lead_to_themselves_are_refused(expanded):
+    """Also by way of an event that is as the game has it."""
+    target, caller = next((t, e) for e in sorted(tree.entries(expanded)) for t in tree.call_targets(tree.read(expanded, e)) if t in tree.shared_calls(expanded))
+    if caller not in tree.shared_calls(expanded) | tree.entries(expanded):
+        pytest.skip('no such pair')
+    tree.change(expanded, target, [{'kind': 'continue_event', 'target': caller}])
+    with pytest.raises(ValueError, match='again and again'):
+        expanded.validate_expansion()
+
+
+def test_the_old_axe_routes_count_as_a_change(expanded):
+    from ffmq_editor import story_scenes as scene
+    clean = expanded.document()
+    record = scene.defaults(expanded)
+    x, y = record['axe']
+    record['axe'] = [x, y-1]
+    record['approach'] = scene.defaults(expanded)['approach'][:-1]+[[x, y]]
+    record['return'] = [[x, 14], list(scene.END)]
+    scene.apply(expanded, record)
+    assert tree.is_changed(expanded, kaeli(expanded)) and not tree.is_changed(expanded, npc_entry(expanded.base_rom, 1))
+    tree.restore(expanded, kaeli(expanded))
+    assert expanded.document() == clean

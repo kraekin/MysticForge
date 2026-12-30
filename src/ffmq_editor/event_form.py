@@ -3,7 +3,7 @@ from copy import deepcopy
 import re
 from PySide6.QtCore import Qt,Signal
 from PySide6.QtGui import QSyntaxHighlighter,QTextCharFormat,QColor
-from PySide6.QtWidgets import QWidget,QVBoxLayout,QHBoxLayout,QComboBox,QSpinBox,QCheckBox,QPlainTextEdit,QPushButton,QMenu,QCompleter
+from PySide6.QtWidgets import QApplication,QAbstractSpinBox,QWidget,QVBoxLayout,QHBoxLayout,QComboBox,QSpinBox,QCheckBox,QPlainTextEdit,QPushButton,QMenu,QCompleter
 from .ui_kit import M,set_margins,ACCENT
 from .panels import form,hint
 from . import event_names as N
@@ -81,9 +81,17 @@ class StepForm(QWidget):
         super().__init__();self.window=window;self.box=set_margins(QVBoxLayout(self),0,M);self.body=None;self.message=None
     def clear(self,text=''):
         self.message=None
-        if self.body is not None:self.box.removeWidget(self.body);self.body.hide();self.body.deleteLater()
+        if self.body is not None:
+            # Widgets on their way out still report changes, which would go into the next step.
+            for old in self.body.findChildren(QWidget):old.blockSignals(True)
+            self.box.removeWidget(self.body);self.body.hide();self.body.deleteLater()
         self.body=QWidget();self.column=set_margins(QVBoxLayout(self.body),0,M);self.box.addWidget(self.body,1);self.fields=form();self.column.addLayout(self.fields)
         if text:self.column.addWidget(hint(text))
+
+    def finish_typing(self):
+        """A number counts when it is complete, also while its box still has the cursor."""
+        box=QApplication.focusWidget()
+        if isinstance(box,QAbstractSpinBox) and self.isAncestorOf(box):box.interpretText()
 
     # ---- parts ----
     def set(self,setting,**values):
@@ -182,7 +190,7 @@ class StepForm(QWidget):
     def page_companion(self):self.fields.addRow('Who joins',pick([(f'{N.companion_name(self.window.project.base_rom,i)} ({i})',i) for i in range(1,9)],self.node['id'],lambda v:self.set('id',id=v)))
     def page_battle(self):
         p=self.window.project;self.fields.addRow('Enemies',pick([(f'{N.battle_name(p,i)} ({i:02X})',i) for i in range(207)],self.node['encounter'],lambda v:self.set('encounter',encounter=v)));self.fields.addRow('Setting',number(self.node['setting'],0,255,lambda v:self.set('setting',setting=v)))
-        self.column.addWidget(hint('Which enemies a group has is set under Rewards & encounters. The setting is a number the game keeps for each battle; try the one of a similar battle.'))
+        self.column.addWidget(hint('Which enemies a group has is set under Game data, Enemy groups. The setting is a number the game keeps for each battle; try the one of a similar battle.'))
     def page_music(self):p=self.window.project;self.fields.addRow('Music',pick([(N.music_name(p,i),i) for i in MUSIC_IDS],self.node['id'],lambda v:self.set('id',id=v)))
     def page_sound(self):p=self.window.project;self.fields.addRow('Sound',pick([(N.sound_name(p,i),i) for i in SOUND_IDS],self.node['id'],lambda v:self.set('id',id=v)))
     def page_screen(self):self.fields.addRow('Effect',pick([('Shake','shake'),('Fade to black and back in','fade')],self.node['effect'],lambda v:self.set('effect',effect=v)))

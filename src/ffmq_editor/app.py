@@ -29,9 +29,7 @@
 """
 from .event_flags import flag_label
 from pathlib import Path
-import json
 import sys
-import traceback
 import time
 from collections import deque
 
@@ -188,7 +186,7 @@ class Canvas(QGraphicsView):
         super().mousePressEvent(event)
 
     def mouseDoubleClickEvent(self,event):
-        if self.editable and event.button()==Qt.MouseButton.LeftButton and not self.pan_mode:self.cellOpened.emit(*self.coords(event))
+        if self.editable and event.button()==Qt.MouseButton.LeftButton and not self.pan_mode:self.drawing=True;self.cellOpened.emit(*self.coords(event))
         else:super().mouseDoubleClickEvent(event)
 
     def mouseMoveEvent(self,event):
@@ -598,6 +596,7 @@ class MainWindow(QMainWindow):
         return False
 
     def deselect(self):
+        if self.cancel_stroke():return
         self.canvas.object_preview=None
         if hasattr(self,'object_editor') and self.tool.currentText()=='Objects':self.object_editor.mode.setCurrentIndex(0)
         self.canvas.art_preview=None
@@ -707,7 +706,8 @@ class MainWindow(QMainWindow):
                     self.actions_table.setItem(row,column,QTableWidgetItem(text))
                 if action.opcode==0x22:self.target.addItem('',("change",action.value))
             if selected is not None:
-                index=self.target.findData(selected)
+                # findData does not find pairs in every version of Qt.
+                index=next((i for i in range(self.target.count()) if self.target.itemData(i)==selected),-1)
                 if index>=0:self.target.setCurrentIndex(index)
             name_targets(self)
             self.full_aquaria.setVisible(self.area_id in (24,25))
@@ -1083,7 +1083,7 @@ class MainWindow(QMainWindow):
         if not self.stroke:return
         changes={key:values for key,values in self.stroke.items() if values[0]!=values[1]}
         self.stroke={}
-        if changes and self.accept_changes(changes):self.stack.push(EditCommand(self,changes,"Move object" if next(iter(changes))[0]=="object" else f"Paint {len(changes)} cell(s)",applied=True))
+        if changes and self.accept_changes(changes):self.stack.push(EditCommand(self,changes,"Move object" if next(iter(changes))[0] in ("object","extra_object") else f"Paint {len(changes)} cell(s)",applied=True))
 
     def edit_color(self,row,column,palette=None,parent=None):
         self.end_stroke();key=("palette",self._state.palette if palette is None else palette,row*8+column);old=self.project.get(key)
@@ -1091,7 +1091,7 @@ class MainWindow(QMainWindow):
         if not chosen.isValid():return
         channels=(chosen.red(),chosen.green(),chosen.blue())
         value=sum(round(channel*31/255)<<shift for channel,shift in zip(channels,(0,5,10)))
-        if value!=old:self.stack.push(EditCommand(self,{key:(old,value)},f"Palette ${key[1]:02X}, color ${key[2]:02X}"))
+        if value!=old:self.stack.push(EditCommand(self,{key:(old,value)},f"Palette ${key[1]:02X}, colour ${key[2]:02X}"))
 
     def update_title(self):
         name=self.project.path.name if self.project.path else "Untitled project"
@@ -1119,10 +1119,11 @@ class MainWindow(QMainWindow):
         if self.tool.currentText()!='Objects' or self.object_editor.placing():
             self.begin_stroke(x,y,False);return
         objects=self.project.objects(self.area_id);chosen=self.object_editor.selected
-        if 0<=chosen<len(objects) and (objects[chosen][3]&63,objects[chosen][2]&63)==(x,y) and (objects[chosen][5]>>3)&3==0:self.end_stroke();self.object_editor.edit_event()
+        if 0<=chosen<len(objects) and (objects[chosen][3]&63,objects[chosen][2]&63)==(x,y) and (objects[chosen][5]>>3)&3==0:self.canvas.drawing=False;self.end_stroke();self.object_editor.edit_event()
+        else:self.begin_stroke(x,y,False)
 
     def confirm_database_edits(self):
-        if hasattr(self,'event_window'):self.event_window.flush()   # What was typed last.
+        if hasattr(self,'event_window') and not self.event_window.settle():return False   # What was typed last.
         return not hasattr(self,"database_window") or self.database_window.confirm_navigation()
 
     def confirm_discard(self):
@@ -1139,23 +1140,26 @@ class MainWindow(QMainWindow):
     def new_project(self):
         if not self.confirm_discard():return
         self.play.setChecked(False)
-        # Discard windows that hold selections or snapshots from the old ROM
-        # catalog, especially IDs belonging to newly created maps.
+        self.close_tools()
+        self.tool.setCurrentText('Pencil');self.selection.reset();self.selection.stamp=None
+        self.arrival=None;self.brush=0
+        self.project=Project(self.project.base_rom);self.area_id=0;self.stack.clear()
+        self.last_area={}
+        for area in self.project.rom.areas:self.last_area.setdefault(area.layout_id,area.id)
+        self.select_area(0);self.landmark_editor.refresh()
+        self.preset.setCurrentText('Initial');self.frame.setValue(0);self.compare.setChecked(False)
+        self.layer_bit.setChecked(False);self.refresh();self.fit_views()
+        self.statusBar().showMessage('New project — original ROM, no edits')
+
+    def close_tools(self):
+        """Discard windows that hold selections or snapshots from the old ROM
+        catalog, especially IDs belonging to newly created maps."""
         browser=getattr(self,'event_browser',None)
         if browser is not None and browser.inspector is not None:
             browser.inspector.close();browser.inspector.deleteLater()
         for name in ('event_window','event_browser','event_inspector','metatile_window','battle_window','database_window','patch_dialog'):
             widget=getattr(self,name,None)
             if widget is not None:widget.close();widget.deleteLater();delattr(self,name)
-        self.tool.setCurrentText('Pencil');self.selection.reset();self.selection.stamp=None
-        self.arrival=None;self.brush=0
-        self.project=Project(self.project.base_rom);self.area_id=0;self.stack.clear()
-        self.last_area={}
-        for area in self.project.rom.areas:self.last_area.setdefault(area.layout_id,area.id)
-        self.select_area(0)
-        self.preset.setCurrentText('Initial');self.frame.setValue(0);self.compare.setChecked(False)
-        self.layer_bit.setChecked(False);self.refresh();self.fit_views()
-        self.statusBar().showMessage('New project — original ROM, no edits')
 
     def open_project(self,recovery=False):
         if not self.confirm_discard():return
@@ -1167,10 +1171,13 @@ class MainWindow(QMainWindow):
         try:
             project=Project.load(self.rom,name)
             if recovery:project.path=None
-            self.project=project;self.stack.clear();self.area_id=project.area_id
+            events=getattr(self,'event_window',None)
+            if events is not None:events.busy=True   # It follows when everything else has.
+            self.project=project;self.area_id=project.area_id;self.stack.clear()
             if recovery:self.stack.resetClean()
             self.areas.blockSignals(True);self.select_area(self.area_id);self.areas.blockSignals(False)
-            self.preset.setCurrentText("Custom");self.refresh();self.fit_views()
+            self.preset.setCurrentText("Custom");self.refresh();self.landmark_editor.refresh();self.fit_views()
+            if events is not None:events.busy=False;events.project_changed()
             if not recovery:
                 from .session import remember_project
                 remember_project(project)

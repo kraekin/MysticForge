@@ -71,6 +71,8 @@ def writes(p):
  bank[POSITIONS-START:POSITIONS-START+114]=p.rom.data[pc(0x07f7c3):pc(0x07f7c3)+114]
  bank[GATES-START:GATES-START+285]=p.rom.data[pc(0x07ee84):pc(0x07ee84)+285]
  bank[ACTIONS-START:ACTIONS-START+112]=p.rom.data[pc(0x07efa1):pc(0x07efa1)+112]
+ # The first entries are the rewards of the battlefields.
+ for i in range(20):bank[ACTIONS-START+i*2:ACTIONS-START+i*2+2]=p.fixed('battlefield',i)
  for n in nodes(p):
   at=POSITIONS-START+n*2;bank[at:at+2]=p.fixed('world_node',n)
   at=GATES-START+n*5
@@ -171,4 +173,10 @@ def rename_spot(p,n,text):
  if not p.expanded:raise FormatError('Enable expanded ROM export to give a spot its own name')
  if n not in nodes(p):raise FormatError('Select an existing overworld spot')
  encode_label(text)
- p.world.setdefault('names',{})[n]=text
+ from .events import inline_name
+ original=n<=56 and inline_name(p.rom,0x1f,p.rom.data[pc(0x07ee84)+n*5])
+ if text==original:
+  # Its own name again: nothing to store.
+  p.world.get('names',{}).pop(n,None)
+  if not p.world.get('names'):p.world.pop('names',None)
+ else:p.world.setdefault('names',{})[n]=text

@@ -9,7 +9,7 @@ from .pixels import pixel_changes
 from .png_art import fit,read_png,write_png
 from .render import color_rgb,decode_3bpp,qimage
 from .tile_canvas import FRAME,Sheet,TileCanvas,tile_sheet
-from .ui_kit import COLORS,L,M,S,XL,set_margins
+from .ui_kit import COLORS,L,M,S,XL,scrolled,set_margins
 
 QUARTERS=('top left','top right','bottom left','bottom right')
 ALONE,BESIDE,MAP=range(3);AROUND=5          # Tiles shown each way on the map
@@ -44,7 +44,7 @@ class MetatileWindow(QMainWindow):
     def __init__(self,w):
         super().__init__(w);self.w=w;self.loading=False;self.tile=0;self.piece=0;self.quarter=0;self.whole=True;self.color=1;self.clipboard=None
         self.spots=[];self.spot=0;self.center=(0,0);self.cell=(0,0);self.drawn={};self.told=None
-        self.setWindowTitle('Tile graphics');self.setMinimumSize(1080,740);self.resize(1360,820)
+        self.setWindowTitle('Tile graphics');self.setMinimumSize(1020,600);self.resize(1360,820)
         root=QWidget();self.setCentralWidget(root);box=set_margins(QVBoxLayout(root),XL,L);top=set_margins(QHBoxLayout(),0,M);box.addLayout(top)
         top.addWidget(QLabel('Map'));self.context=QComboBox();self.context.setMaximumWidth(560);top.addWidget(self.context,1);top.addStretch(0);self.sync_areas()
         for text,fn in (('Undo',self.undo),('Redo',w.stack.redo)):top.addWidget(self.button(text,fn))
@@ -78,7 +78,7 @@ class MetatileWindow(QMainWindow):
         row.addWidget(self.button('Import PNG…',self.import_png,'A picture of one tile or of all tiles, the same size as the exported one.'));b=QPushButton('Export PNG');menu=QMenu(b);self.export_one=menu.addAction('This tile…');self.export_all=menu.addAction('All tiles…')
         self.export_one.triggered.connect(lambda:self.export_png(False));self.export_all.triggered.connect(lambda:self.export_png(True));b.setMenu(menu);row.addWidget(b);return page
     def _build_tools(self):
-        self.tabs=QTabWidget();self.tabs.setMinimumWidth(340);self.tabs.addTab(self._build_draw(),'Draw');self.tabs.addTab(self._build_pieces(),'Put together');self.tabs.addTab(self._build_uses(),'Used on');self.tabs.currentChanged.connect(self.change_tab);return self.tabs
+        self.tabs=QTabWidget();self.tabs.setMinimumWidth(340);self.tabs.addTab(scrolled(self._build_draw()),'Draw');self.tabs.addTab(self._build_pieces(),'Put together');self.tabs.addTab(self._build_uses(),'Used on');self.tabs.currentChanged.connect(self.change_tab);return self.tabs
     def choice(self,row,names,fn):
         """Buttons of which one is on."""
         group=QButtonGroup(self);group.setExclusive(True)
@@ -140,8 +140,9 @@ class MetatileWindow(QMainWindow):
         w=self.w;area=w.rom.areas[self.area_id];attr=w.rom.attributes[area.attributes_id];self.state=w.project.state(self.area_id);shows=np.arange(128)
         for destination,source in self.state.remaps:shows[destination]=shows[source]
         self.shows=shows;self.map=shows[np.frombuffer(self.state.cells[:attr.width*attr.height],dtype=np.uint8).reshape(attr.height,attr.width)&127]
+    def places(self):return [(int(y),int(x)) for y,x in np.argwhere(self.map==self.tile)]
     def find_spots(self):
-        self.spots=[(int(y),int(x)) for y,x in np.argwhere(self.map==self.tile)];self.spot=0;self.go_to_spot()
+        self.spots=self.places();self.spot=0;self.go_to_spot()
     def go_to_spot(self):
         """Look at the map around one place, moved in from its edges."""
         self.cell=(0,0)
@@ -160,7 +161,8 @@ class MetatileWindow(QMainWindow):
             if self.view.currentIndex()==MAP and not self.single:
                 # An undone change to the map can leave the view beyond it.
                 h,wide=self.map.shape;y,x=self.center[0]+self.cell[0],self.center[1]+self.cell[1]
-                if not (y<h and x<wide and self.map[y,x]==self.tile):self.find_spots()
+                if y<h and x<wide and self.map[y,x]==self.tile:self.spots=self.places();self.spot=self.spots.index((y,x))
+                else:self.find_spots()
             self.draw_icons();self.show_choice()
         finally:self.loading=False
         self.filter()
@@ -287,7 +289,7 @@ class MetatileWindow(QMainWindow):
         before=self.colors[self.palette_row]
         if not self.single:
             was=(self.tile,self.quarter,self.cell);grid=self.tile_grid();self.quarter=row%2*2+column%2;self.tile=int(grid[row//2,column//2])
-            if self.view.currentIndex()==MAP and self.spots:self.cell=(row//2,column//2);place=(self.center[0]+row//2,self.center[1]+column//2);self.spots=[(int(y),int(x)) for y,x in np.argwhere(self.map==self.tile)];self.spot=self.spots.index(place)
+            if self.view.currentIndex()==MAP and self.spots:self.cell=(row//2,column//2);place=(self.center[0]+row//2,self.center[1]+column//2);self.spots=self.places();self.spot=self.spots.index(place)
             if (self.tile,self.quarter,self.cell)!=was:self.show_choice()
         return np.array_equal(before,self.colors[self.palette_row])
     def mode(self):
@@ -341,7 +343,9 @@ class MetatileWindow(QMainWindow):
         parts,bits=self.parts[self.tile],int(self.bits[self.tile])
         if self.whole:swap=(1,0,3,2);self.commit(self.parts_changes(parts[list(swap)],bits&240|sum((bits>>swap[q]&1^1)<<q for q in range(4))),'Mirror tile')
         else:self.commit(self.parts_changes(parts,bits^1<<self.quarter),'Mirror quarter')
-    def flip(self):self.commit_picture(self.chosen().cut(self.chosen().numbers(self.pieces)[::-1]),'Turn tile upside down')
+    def flip(self):
+        sheet=self.chosen();mixed=not np.array_equal(sheet.palettes,sheet.palettes[::-1])
+        self.commit_picture(sheet.cut(sheet.numbers(self.pieces)[::-1]),'Turn tile upside down',['Turned, but the colours stayed: the top and the bottom of this tile have colours of their own.'] if mixed else ())
     def restore(self):
         project=self.w.project;changes={}
         if self.single:slots=[self.piece]

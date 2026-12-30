@@ -3,6 +3,7 @@ from PySide6.QtWidgets import QDialog,QVBoxLayout,QFormLayout,QLabel,QComboBox,Q
 from .world import DIRECTIONS,position
 from .world_expansion import nodes,add_node,node_label
 from .expanded_content_editor import commit
+from .panels import HexBox
 
 def open_new_location(w,source,direction):
  if not w.project.expanded:
@@ -23,7 +24,7 @@ def open_new_location(w,source,direction):
   if target:entry.addItem(f'{w.rom.areas[target[0]].name} · node ${n:02X}',n)
  for n in sorted(w.project.newmaps):entry.addItem(f'{w.rom.areas[n].name} · NEW area ${n:02X}',n)
  entry.setCurrentIndex(max(0,entry.findData(23)));form.addRow('Destination',entry)
- flag=QSpinBox();flag.setRange(1,255);flag.setDisplayIntegerBase(16);flag.setPrefix('$');flag.setValue(6);form.addRow('Opens with',flag)
+ flag=HexBox();flag.setRange(1,255);flag.setValue(6);form.addRow('Opens with',flag)
  name=QLineEdit();name.setMaxLength(16);name.setPlaceholderText('Optional');form.addRow('Name in the game',name)
  hint=QLabel('Without a name it uses the name of the destination. Flag $06 is on from the start of the game, so the path is open at once. The exit of the destination map has to lead back to the overworld.');hint.setWordWrap(True);box.addWidget(hint)
  box.addStretch(1);create=QPushButton('Add location');create.setDefault(True);box.addWidget(create)

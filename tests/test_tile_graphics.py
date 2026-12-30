@@ -474,3 +474,38 @@ def test_loaded_pieces(project):
     from ffmq_editor.metatile_editor import loaded
     for area in project.rom.areas:
         assert loaded(project, area.id).tolist() == [-1 if (r := resource_for(project.rom, area.id, s)) is None else r for s in range(256)]
+
+
+def test_a_right_click_does_not_stop_a_stroke(editor):
+    editor.metatiles.setCurrentRow(find_tile(editor, plain))
+    editor.color = 1 if shown(editor)[2, 2] != 1 else 2
+    QTest.mousePress(editor.canvas, LEFT, NONE, spot(editor, 2, 2))
+    click(editor, 5, 5, RIGHT)
+    QTest.mouseMove(editor.canvas, spot(editor, 4, 2))
+    QTest.mouseRelease(editor.canvas, LEFT, NONE, spot(editor, 4, 2))
+    assert (shown(editor)[2, 2:5] == editor.color).all()
+
+
+def test_next_place_follows_the_map(editor):
+    editor.view.setCurrentIndex(MAP)
+    tile = next(t for t in range(128) if (editor.map == t).sum() > 2)
+    editor.metatiles.setCurrentRow(tile)
+    editor.next_place()
+    before, place = len(editor.spots), editor.spots[editor.spot]
+    w = editor.w
+    wide = editor.map.shape[1]
+    other = next(s for s in editor.spots if s != place)
+    key = ('layout', w.project.layout_id(16), other[0]*wide+other[1])
+    w.commit_changes({key: (w.project.get(key), next(t for t in range(128) if t != tile and editor.shows[t] == t))}, 'Paint')
+    assert len(editor.spots) == before-1 and editor.spots[editor.spot] == place and other not in editor.spots
+
+
+def test_turning_a_tile_with_two_sorts_of_colours_says_so(editor):
+    def palettes(t): return editor.tiles_sheet([[t]]).palettes
+    editor.metatiles.setCurrentRow(next(t for t in range(128) if (palettes(t)[0] != palettes(t)[1]).any() and plain(editor.parts[t], int(editor.bits[t]))))
+    editor.flip()
+    assert 'colours stayed' in editor.feedback.text()
+    editor.undo()
+    editor.metatiles.setCurrentRow(next(t for t in range(128) if (palettes(t) == palettes(t)[0, 0]).all() and plain(editor.parts[t], int(editor.bits[t]))))
+    editor.flip()
+    assert 'colours stayed' not in editor.feedback.text()

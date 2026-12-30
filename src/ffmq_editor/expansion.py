@@ -1,6 +1,6 @@
 """Opt-in 1 MiB LoROM profile. Only the appended half is newly owned storage."""
 from .rom import pc,places,FormatError
-from .layout_storage import LayoutPlan,PoolBudget,ORIGINAL_SIZES,compressed,cpu_address,POINTERS
+from .layout_storage import LayoutPlan,PoolBudget,ORIGINAL_SIZES,compressed,cpu_address
 
 BASE_SIZE=0x80000
 EXPANDED_SIZE=0x100000

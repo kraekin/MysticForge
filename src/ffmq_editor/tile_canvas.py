@@ -68,6 +68,7 @@ class TileCanvas(QWidget):
     def mousePressEvent(self,event):
         point=self.pixel(event);button=event.button()
         if point is None or button not in (Qt.MouseButton.LeftButton,Qt.MouseButton.RightButton):return
+        if self.draft is not None and button==Qt.MouseButton.RightButton:return   # Still drawing with the left button.
         self.setFocus();self.cancel();x,y=point;r,c=y//8,x//8;number=int(self.sheet.numbers(self.pieces)[y,x]);mode=self.editor.mode();same=self.editor.pick(r,c)
         if mode is None:return
         if button==Qt.MouseButton.RightButton or mode=='Pick':self.editor.choose_color(number);return

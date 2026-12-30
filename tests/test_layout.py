@@ -2,7 +2,7 @@
 import pytest
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
-from PySide6.QtWidgets import QDialog, QMainWindow, QPushButton
+from PySide6.QtWidgets import QDialog, QLabel, QMainWindow, QPushButton
 
 from ffmq_editor.ui_kit import XL
 
@@ -169,7 +169,7 @@ def test_dialogs_get_the_standard_margins(make_window, qapp, open_it):
     module, name = open_it.split('.')
     getattr(import_module('ffmq_editor.'+module), name)(window)
     qapp.processEvents()
-    opened = [w for w in qapp.topLevelWidgets() if w.isVisible() and w is not window and isinstance(w, (QDialog, QMainWindow))]
+    opened = [w for w in qapp.topLevelWidgets() if w.isVisible() and w.parent() is window and isinstance(w, (QDialog, QMainWindow))]
     assert len(opened) == 1
     outer = opened[0].centralWidget() if isinstance(opened[0], QMainWindow) else opened[0]
     margins = outer.layout().contentsMargins()
@@ -216,6 +216,31 @@ def test_start_page_explains_a_project_from_a_newer_copy(make_window, qapp, fold
     assert path.read_bytes() == before
 
 
+def test_a_new_project_skips_a_rom_that_is_not_the_game(make_window, folder, rom_path, messages):
+    from ffmq_editor import session, startup
+    from ffmq_editor.versions import RELEASES
+    make_window(16)
+    (folder/'other.sfc').write_bytes(b'another game')
+    page = startup.WelcomeWindow(str(folder/'other.sfc'))
+    session.settings().setValue('session/roms/'+startup.file_release(rom_path).name.replace(' ', '_'), str(rom_path))
+    session.settings().sync()
+    assert startup.file_release(page.find_rom()) in RELEASES
+    page.deleteLater()
+
+
+def test_dialogs_cannot_shrink_until_their_texts_are_cut(make_window, qapp):
+    from ffmq_editor.expansion_editor import show_expansion
+    window = make_window(16)
+    show_expansion(window)
+    dialog = window.expansion_dialog
+    qapp.processEvents()
+    dialog.resize(10, 10)
+    qapp.processEvents()
+    for label in dialog.findChildren(QLabel):
+        assert label.height() >= label.heightForWidth(label.width()), label.text()
+    dialog.close()
+
+
 def test_saving_never_suggests_the_name_of_another_project(make_window, folder, monkeypatch):
     from PySide6.QtWidgets import QFileDialog
     window = make_window(16)
@@ -233,3 +258,16 @@ def test_every_shortcut_does_one_thing(make_window):
     from PySide6.QtGui import QAction
     keys = [k.toString() for a in make_window(16).findChildren(QAction) for k in a.shortcuts()]
     assert len(keys) > 20 and len(set(keys)) == len(keys)
+
+
+def test_windows_open_no_larger_than_the_screen(make_window):
+    from ffmq_editor.battle_enemy_editor import open_battle_enemies
+    from ffmq_editor.metatile_editor import open_metatiles
+    window = make_window(16)
+    open_metatiles(window)
+    open_battle_enemies(window)
+    for tool in (window.metatile_window, window.battle_window):
+        room = tool.screen().availableGeometry()
+        assert tool.height() <= max(tool.minimumHeight(), room.height())
+        assert tool.minimumHeight() <= 620 and tool.minimumWidth() <= 1100   # 1280 × 720 with a taskbar
+        tool.close()

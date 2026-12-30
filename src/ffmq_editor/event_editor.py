@@ -1,12 +1,10 @@
 """Guarded dialogue and existing event-parameter editor."""
-import re
 from .ui_kit import mark
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,
     QSplitter,QWidget,QListWidget,QPlainTextEdit,QComboBox,QSpinBox,QMessageBox,QApplication)
 from .event_editing import (segments_for,tokens,encode_text,change,replacement,event_rom,
                            NAME_OPS,SPECIAL)
-from .events import inline_name
 from .event_flags import flag_label
 
 class EventEditor(QDialog):

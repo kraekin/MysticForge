@@ -1,5 +1,5 @@
 """Overworld landmark OBJ pieces, separate from terrain and route nodes."""
-from .rom import pc,FormatError
+from .rom import FormatError
 START=0xe7000  # Bank $1C, beyond all 16 private metatile sets.
 BASE=0x3eb44
 COUNT=143

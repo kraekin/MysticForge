@@ -23,11 +23,14 @@ def status(row):
     if 'stops here' in text:return 'unsupported'
     return 'invalid'
 
-def text_fragment(raw):
+def _letters():
     # The historical compression-aware table agrees with local dialogue and
     # name records; the generated simple tables mislabel punctuation.
     punctuation={0xce:'!',0xcf:'?',0xd0:',',0xd1:"'",0xd2:'.',0xd3:'“',0xd4:'”',0xd5:'.”',0xd6:';',0xd7:':',0xd8:'…',0xd9:'/',0xda:'-',0xdb:'&',0xdc:'▶',0xdd:'%',0xff:' '}
-    return ''.join(chr(48+b-0x90) if 0x90<=b<=0x99 else chr(65+b-0x9a) if 0x9a<=b<=0xb3 else chr(97+b-0xb4) if 0xb4<=b<=0xcd else punctuation.get(b,f'[{b:02X}]') for b in raw)
+    return [chr(48+b-0x90) if 0x90<=b<=0x99 else chr(65+b-0x9a) if 0x9a<=b<=0xb3 else chr(97+b-0xb4) if 0xb4<=b<=0xcd else punctuation.get(b,f'[{b:02X}]') for b in range(256)]
+LETTERS=_letters()
+
+def text_fragment(raw):return ''.join([LETTERS[b] for b in raw])
 
 def inline_name(rom,opcode,index):
     # Exact helper bodies multiply the supplied index by these strides,
@@ -51,6 +54,15 @@ def fragments(rom):
     return rom._text_fragments[1]
 
 def decode(rom,entry,limit=256,follow_calls=True,extent=None,follow_redirects=True):
+    """The commands of a script. Several lists read the same ones, so they are kept as long as the ROM bytes stay."""
+    redirects=getattr(rom,'event_redirects',None) or None
+    cached=getattr(rom,'_decoded',None)
+    if cached is None or cached[0] is not rom.data or cached[1] is not redirects:cached=rom._decoded=(rom.data,redirects,{})
+    key=(entry,limit,follow_calls,extent,bool(redirects) and follow_redirects)
+    if key not in cached[2]:cached[2][key]=_decode(rom,entry,limit,follow_calls,extent,follow_redirects)
+    return list(cached[2][key])
+
+def _decode(rom,entry,limit,follow_calls,extent,follow_redirects):
     dictionary=fragments(rom);ends={a:a+n for a,n in dictionary}
     pending=[(entry,entry+extent if extent is not None else ends.get(entry),())];seen=set();result=[]
     while pending and len(result)<limit:

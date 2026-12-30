@@ -510,3 +510,144 @@ def test_typing_in_the_map_list_finds_a_map(make_window, qapp):
     window.canvas.setFocus()
     QTest.keyClicks(window.canvas, 's')
     assert window.tool.currentText() == 'Select'
+
+
+# What the window shows stays true
+
+def test_paint_on_keeps_its_choice(make_window, mouse):
+    window = make_window()
+    window.select_area(next(a.id for a in window.rom.areas if any(action.opcode == 0x22 for action in window.rom.area_actions[a.id])))
+    window.target.setCurrentIndex(1)
+    chosen = window.target.currentData()
+    assert chosen[0] == 'change'
+    window.refresh()
+    assert window.target.currentData() == chosen
+
+
+def test_a_second_quick_press_draws_a_line(make_window, mouse, qapp):
+    from PySide6.QtCore import QEvent
+    window = make_window(16)
+    pencil(window)
+    pointer, before = mouse(window), cells(window)
+    pointer.press(4, 6)
+    pointer.release(4, 6)
+    pointer.send(QEvent.Type.MouseButtonDblClick, 4, 6)
+    for x in (5, 6, 7):
+        pointer.move(x, 6)
+    pointer.release(7, 6)
+    assert changed(window, before) == {(x, 6) for x in range(4, 8)}
+
+
+def test_escape_cancels_a_stroke_and_a_moved_object(make_window, mouse):
+    window = make_window(16)
+    clean, pointer = window.project.document(), mouse(window)
+    pencil(window)
+    pointer.press(4, 6)
+    pointer.move(6, 6)
+    window.deselect()
+    pointer.release(6, 6)
+    assert window.project.document() == clean and window.stack.isClean()
+    window.tool.setCurrentText('Objects')
+    obj = window.project.objects(16)[1]
+    pointer.press(obj[3] & 63, obj[2] & 63)
+    pointer.move((obj[3] & 63)+2, obj[2] & 63)
+    window.deselect()
+    pointer.release((obj[3] & 63)+2, obj[2] & 63)
+    assert window.project.document() == clean and window.stack.isClean()
+
+
+def test_moving_an_added_object_is_called_that(make_window, mouse):
+    window = make_window(16, True)
+    index = add_npc(window.project, 16, x=5, y=6)
+    window.refresh()
+    window.tool.setCurrentText('Objects')
+    mouse(window).drag((5, 6), (7, 6))
+    assert window.project.objects(16)[index][3] & 63 == 7 and window.stack.undoText() == 'Move object'
+
+
+def test_ctrl_z_in_a_number_box_undoes_the_edit(make_window, qapp):
+    from PySide6.QtWidgets import QSpinBox
+    window = make_window(16)
+    window.activateWindow()
+    window.tool.setCurrentText('Objects')
+    window.object_editor.list.setCurrentRow(1)
+    box = next(b for b in window.object_editor.findChildren(QSpinBox) if b.isVisible())
+    before = box.value()
+    box.setFocus()
+    qapp.processEvents()
+    QTest.keyClick(box, Qt.Key.Key_Up)
+    assert box.value() == before+1 and window.stack.index() == 1
+    QTest.keyClick(box, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    qapp.processEvents()
+    assert window.stack.index() == 0
+    assert next(b for b in window.object_editor.findChildren(QSpinBox) if b.isVisible()).value() == before
+
+
+def test_opening_a_project_is_followed_everywhere(make_window, folder, save_as, qapp):
+    """The events and the overworld pictures belong to the project that is open, also when it has fewer maps."""
+    from ffmq_editor.event_window import show_events
+    window = make_window(16, True)
+    window.project.save(folder/'plain.json')
+    new_map(window)
+    index = add_npc(window.project, 108, ident=125)
+    from ffmq_editor import landmarks
+    rows = list(landmarks.records(window.project))
+    commit(window, lambda: setattr(window.project, 'landmarks', rows[:-3]), 'Remove pictures')
+    commit(window, lambda: private_dialogue.assign(window.project, 108, index, 'Hello'), 'Write')
+    window.select_area(108)
+    events = show_events(window)
+    events.open(next(k for k in events.events if k[:2] == ('own', 108)))
+    qapp.processEvents()
+    assert window.landmark_editor.pieces.count() == len(rows)-3
+    window.stack.setClean()
+    save_as(folder/'plain.json')
+    window.open_project()
+    qapp.processEvents()
+    assert events.isVisible() and events.project is window.project and events.key not in [('own', 108, 125)]
+    assert not any(key[0] == 'own' for key in events.events)
+    assert window.landmark_editor.pieces.count() == len(rows)
+    events.close()
+
+
+def test_entrances_follow_names_and_new_maps(make_window):
+    from ffmq_editor import map_setups
+    window = make_window(0, True)
+    area = next(a.id for a in window.rom.areas if a.layout_id and [window.select_area(a.id)] and any(e.target and len(window.rom.shared_areas(window.rom.areas[e.target[0]].layout_id)) > 1 for e in window.connection_panel.entries))
+    panel = window.connection_panel
+    row = next(i for i, e in enumerate(panel.entries) if e.target and len(window.rom.shared_areas(window.rom.areas[e.target[0]].layout_id)) > 1)
+    target = panel.entries[row].target[0]
+    commit(window, lambda: window.project.setup_labels.update({target: ['Before the feast', '']}), 'Rename')
+    assert window.area_id == area and 'Before the feast' in panel.table.item(row, 1).text()
+    new_map(window)
+    assert panel.fields['Area'].maximum() == 108
+    window.stack.undo()
+    assert panel.fields['Area'].maximum() == 107
+
+
+def test_audit_coverage_opens(make_window):
+    from ffmq_editor.event_browser import show_flag_guide
+    window = make_window(16)
+    show_flag_guide(window)
+    guide = window.event_browser.flag_browser
+    guide.show_coverage()
+    assert guide.coverage.isVisible()
+    guide.coverage.close()
+    window.event_browser.close()
+
+
+def test_what_needs_the_larger_rom_is_named_and_can_go(make_window, messages):
+    """Choosing what a map had from the start stores nothing, so it does not stand in the way."""
+    from ffmq_editor import sprite_sets
+    from ffmq_editor.world_expansion import rename_spot, spot_name
+    window = make_window(0, True)
+    project = window.project
+    clean, name = project.document(), spot_name(project, 23)
+    commit(window, lambda: rename_spot(project, 23, 'Hill'), 'rename')
+    commit(window, lambda: sprite_sets.choose(project, 6, 16), 'sprites')
+    assert not set_expansion(window, False)
+    assert 'Hill' in messages[-1][1] and project.rom.areas[6].name in messages[-1][1]
+    commit(window, lambda: rename_spot(project, 23, name), 'rename')
+    commit(window, lambda: sprite_sets.choose(project, 6, 6), 'sprites')
+    window.tool.setCurrentText('Overworld routes')
+    window.world_editor.commit()
+    assert project.document() == clean and set_expansion(window, False)

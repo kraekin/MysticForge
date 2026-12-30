@@ -5,7 +5,7 @@ from PySide6.QtGui import QIcon,QPixmap,QPainter
 from PySide6.QtWidgets import QDialog,QVBoxLayout,QLabel,QComboBox,QListWidget,QListWidgetItem,QPushButton,QTabWidget,QWidget,QLineEdit
 from .ui_kit import mark
 from .sprites import Sprites
-from .sprite_sets import choose,import_sprite,appearance,interaction,descriptor,unpack
+from .sprite_sets import choose,import_sprite,interaction
 from .expanded_content_editor import commit
 from .expansion_editor import snapshot,restore
 from .render import qimage

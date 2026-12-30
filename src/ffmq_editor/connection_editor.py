@@ -7,7 +7,7 @@ from .resources import changes
 
 class ConnectionPanel(QWidget):
     def __init__(self,window):
-        super().__init__();self.window=window;self.entries=();self.area=None
+        super().__init__();self.window=window;self.entries=();self.area=None;self.shown=None
         self.table=QTableWidget(0,2);self.table.setHorizontalHeaderLabels(["At","Leads to"])
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection);tidy_table(self.table,stretch_col=1)
@@ -28,14 +28,15 @@ class ConnectionPanel(QWidget):
         self.selected_key=None;self.split=stacked(self.table,page,(380,420));set_margins(QVBoxLayout(self),0,0).addWidget(self.split)
 
     def update_entries(self,entries):
-        if entries==self.entries and self.area==self.window.area_id:return
-        self.move_button.setChecked(False)
+        words=[self.where(entry) for entry in entries];shown=(entries,self.window.area_id,len(self.window.rom.areas),words)
+        if shown==self.shown:return
+        self.shown=shown;self.move_button.setChecked(False)
         self.fields["Area"].setMaximum(len(self.window.rom.areas)-1)
         self.entries=entries;self.area=self.window.area_id
         row_before=self.table.currentRow()
         self.table.blockSignals(True);self.table.setRowCount(len(entries))
         for row,entry in enumerate(entries):
-            target=self.where(entry)
+            target=words[row]
             for col,text in enumerate((f"{entry.x}, {entry.y}",target)):
                 item=QTableWidgetItem(text);item.setToolTip(f'E{row_name(row)} · '+text);self.table.setItem(row,col,item)
         self.table.blockSignals(False)

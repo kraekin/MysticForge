@@ -9,10 +9,12 @@ from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,QListWidget,QComboBox,QPushButton,QScrollArea,QFormLayout,QSpinBox,QGroupBox,QSplitter,QMessageBox)
 from .database import CATEGORIES,ACTION_COUNT,fields,title,action_title,proposed_changes
 
+ELSEWHERE={'layout','change','properties','coordinate','destination','object','extra_object','object_count','terrain_graphic','metatile_graphics','metatile_attributes','palette','battle_graphic','world_route','world_gate','world_node','world_action'}
+
 class GameDatabaseWindow(QMainWindow):
     def __init__(self,main_window):
-        super().__init__(main_window);self.main_window=main_window;self.loading=False;self.controls=[];self.original={};self.snapshot_project=None;self.current_index=-1;self.current_category=''
-        self.setWindowTitle('MysticForge — Game database');self.resize(1050,760)
+        super().__init__(main_window);self.main_window=main_window;self.loading=False;self.controls=[];self.original={};self.snapshot_project=None;self.current_index=-1;self.current_category='';self.seen=None
+        self.setWindowTitle('MysticForge — Game database');self.setMinimumSize(760,480);self.resize(1050,760)
         root=QWidget();self.setCentralWidget(root);box=QVBoxLayout(root)
         top=QHBoxLayout();top.addWidget(QLabel('Database'));self.category=QComboBox();self.category.addItems(CATEGORIES);top.addWidget(self.category,1)
         undo=QPushButton('Undo');redo=QPushButton('Redo');top.addWidget(undo);top.addWidget(redo);undo.clicked.connect(main_window.stack.undo);redo.clicked.connect(main_window.stack.redo);box.addLayout(top)
@@ -48,7 +50,7 @@ class GameDatabaseWindow(QMainWindow):
         self.current_category=category;self.current_index=-1;self.controls=[]
         self.records.blockSignals(True);self.records.clear()
         for i in range(CATEGORIES[category]):self.records.addItem(f'${i:02X} · {title(self.project,category,i)}')
-        self.records.setCurrentRow(0);self.records.blockSignals(False);self.load_record(0);self.filter_records()
+        self.records.setCurrentRow(0);self.records.blockSignals(False);self.load_record(0);self.filter_records();self.seen=self.facts()
     def filter_records(self,*_):
         query=self.search.text().casefold()
         for i in range(self.records.count()):self.records.item(i).setHidden(query not in self.records.item(i).text().casefold())
@@ -126,12 +128,17 @@ class GameDatabaseWindow(QMainWindow):
             self.load_record(self.current_index);self.refresh_names();self.feedback.setText(f'Applied {len(diff)} byte change(s)' if diff else 'No changes to apply');return True
         except ValueError as error:self.feedback.setText(str(error));return False
         finally:self.loading=False
+    def facts(self):
+        """The edits that this window shows. Painting on a map is none of them."""
+        return self.project,{k:v for k,v in self.project.edits.items() if k[0] not in ELSEWHERE}
     def refresh_names(self):
+        self.seen=self.facts()
         self.records.blockSignals(True)
         for i in range(self.records.count()):self.records.item(i).setText(f'${i:02X} · {title(self.project,self.current_category,i)}')
         self.records.blockSignals(False);self.filter_records()
     def project_changed(self):
         if self.loading:return
+        if self.seen==self.facts():return
         if self.dirty():self.feedback.setText('Project changed. Apply checks for conflicts; Reload discards unapplied fields.');return
         self.load_record(self.current_index);self.refresh_names()
     def reload(self):
