@@ -6,7 +6,7 @@
 > **Warning:** This is an early alpha release. Use at your own risk! Not everything is complete, and some features are currently read-only. Always keep backups of your ROM and save files.
 
 <p align="center">
-  <img width="908" alt="MysticForge 0.3 with the Foresta map open" src="docs/screenshot.png" />
+  <img width="908" alt="MysticForge 0.3 with the Foresta map open" src="docs/screenshots/main.png" />
 </p>
 
 ---
@@ -52,16 +52,16 @@
 
 <table>
   <tr>
-    <td width="50%"><img width="908" height="703" alt="Interface preview 1" src="https://github.com/user-attachments/assets/9de2fb02-fd87-4a11-b4f0-0168cda2d5b1" /></td>
-    <td width="50%"><img width="908" height="703" alt="Interface preview 2" src="https://github.com/user-attachments/assets/137426fb-6093-4a18-b3d7-c52b57d7b23a" /></td>
+    <td width="50%"><img width="908" alt="Overworld routes" src="docs/screenshots/routes.png" /></td>
+    <td width="50%"><img width="908" alt="Overworld entrances" src="docs/screenshots/overworld.png" /></td>
   </tr>
   <tr>
-    <td width="50%"><img width="908" height="703" alt="Interface preview 3" src="https://github.com/user-attachments/assets/c795abd0-185c-48ff-8226-432642c0c2df" /></td>
-    <td width="50%"><img width="1002" height="703" alt="Interface preview 4" src="https://github.com/user-attachments/assets/b1223955-467a-45a5-8635-33f95cd3a8ce" /></td>
+    <td width="50%"><img width="908" alt="Placing objects in the Dark King's room" src="docs/screenshots/objects.png" /></td>
+    <td width="50%"><img width="908" alt="Entrances of the Level Forest" src="docs/screenshots/entrances.png" /></td>
   </tr>
   <tr>
-    <td width="50%"><img width="658" height="495" alt="Interface preview 5" src="https://github.com/user-attachments/assets/0c5ad72e-3067-4bb2-8d79-925c2e63a355" /></td>
-    <td width="50%"><img width="1280" height="775" alt="Interface preview 6" src="https://github.com/user-attachments/assets/75b540a3-5859-4d40-ba16-1c45494067c1" /></td>
+    <td width="50%"><img width="908" alt="Character data in the game database" src="docs/screenshots/database.png" /></td>
+    <td width="50%"><img width="908" alt="Drawing a tile in its place on the map" src="docs/screenshots/tiles.png" /></td>
   </tr>
 </table>
 
