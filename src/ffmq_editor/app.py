@@ -63,6 +63,12 @@ from .world import points as route_points,available as route_available,position 
 from .paths import user_directory, recovery_directory, free_name
 ROOT = Path(__file__).resolve().parents[2]
 
+# Pictures of a fixed size. Nothing else in a project depends on them.
+DRAWINGS = {"terrain_graphic", "battle_graphic"}
+
+def only_drawings(changes):
+    return all(kind in DRAWINGS for kind, _, _ in changes)
+
 class EditCommand(QUndoCommand):
     def __init__(self, window, changes, label, applied=False):
         super().__init__(label)
@@ -71,14 +77,14 @@ class EditCommand(QUndoCommand):
     def undo(self):
         for key, (old, _) in self.changes.items():
             self.window.project.set(key, old)
-        self.window.refresh()
+        self.window.edited(self.changes)
 
     def redo(self):
         if not self.applied:
             for key, (_, new) in self.changes.items():
                 self.window.project.set(key, new)
         self.applied = False
-        self.window.refresh()
+        self.window.edited(self.changes)
 
 class EditStack(QUndoStack):
     """Undo during an unfinished stroke cancels that stroke first.
@@ -439,6 +445,7 @@ class MainWindow(QMainWindow):
         self.position=QLabel();self.position.setContentsMargins(M,0,M,0);bar.addWidget(self.position,1)
         self.storage_budget=QToolButton();self.storage_budget.setAutoRaise(True);self.storage_budget.setText("Free space for maps: counting…")
         self.storage_budget.clicked.connect(self.show_storage_details);bar.addPermanentWidget(self.storage_budget)
+        self.drawing_timer=QTimer(self);self.drawing_timer.setSingleShot(True);self.drawing_timer.setInterval(500);self.drawing_timer.timeout.connect(self.show_drawings)
         self.budget_timer=QTimer(self);self.budget_timer.setSingleShot(True);self.budget_timer.setInterval(250);self.budget_timer.timeout.connect(self.update_storage_budget)
         self.target.currentIndexChanged.connect(lambda:self.budget_timer.start())
         # A message covers the position under the mouse, so it leaves by itself.
@@ -558,8 +565,21 @@ class MainWindow(QMainWindow):
         except ValueError as error:
             for key,(old,_) in changes.items():self.project.set(key,old)
             self.error(error);return False
-        if not self.accept_changes(changes):return False
+        if not only_drawings(changes) and not self.accept_changes(changes):return False
         self.stack.push(EditCommand(self,changes,label,applied=True));return True
+
+    def edited(self,changes):
+        """Show edits. While someone draws, the drawing window follows at once and the map when the mouse rests."""
+        windows=[w for w in (getattr(self,n,None) for n in ('metatile_window','battle_window')) if w is not None and w.isVisible()]
+        if not windows or not only_drawings(changes):self.refresh();return
+        self.update_title()
+        for window in windows:window.redraw()
+        if any(kind=="terrain_graphic" for kind,_,_ in changes):self.drawing_timer.start()
+
+    def show_drawings(self):
+        window=getattr(self,'metatile_window',None)
+        if window is not None and window.canvas.draft is not None:self.drawing_timer.start()
+        else:self.refresh(drawings=True)
 
     def accept_changes(self,changes):
         """Take applied edits back if the project could not be saved with them."""
@@ -650,10 +670,11 @@ class MainWindow(QMainWindow):
             if self.area_id>=len(self.rom.areas):self.area_id=0;self.project.area_id=0
             self.areas.setCurrentItem(self.area_items[self.area_id]);self.areas.blockSignals(False)
 
-    def refresh(self):
+    def refresh(self,drawings=False):
+        """Show the project again. With drawings, only pictures changed and their windows already show them."""
         self.sync_project_catalog()
         if self._refreshing:return
-        self._refreshing=True
+        self._refreshing=True;counting=self.budget_timer.isActive()
         try:
             area=self.rom.areas[self.area_id];attrs=self.rom.attributes[area.attributes_id]
             is_world=area.layout_id==0
@@ -723,7 +744,12 @@ class MainWindow(QMainWindow):
             self.property_editor.refresh()
             self.world_editor.refresh();self.content_editor.refresh()
         finally:self._refreshing=False
-        self.refresh_map();self.update_title();self.budget_timer.start()
+        self.drawing_timer.stop();self.refresh_map();self.update_title()
+        if drawings:
+            # Refilling the lists starts a count of the free space, which drawings do not change.
+            if not counting:self.budget_timer.stop()
+            return
+        self.budget_timer.start()
         # Closed windows catch up when they are opened again.
         for name,update in (("database_window","project_changed"),("metatile_window","refresh"),("battle_window","refresh")):
             window=getattr(self,name,None)

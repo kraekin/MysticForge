@@ -422,3 +422,55 @@ def test_drawings_are_saved_and_exported(editor, base_rom, folder):
     data = (folder/'t.sfc').read_bytes()
     resource = int(editor.resources[editor.parts[7, 1]])
     assert data[0x28C80+resource*24:0x28C80+resource*24+24] == encode_3bpp(wanted[:8, 8:][:, ::-1])
+
+
+# Speed: a stroke only does what a drawing needs
+
+def draw_a_pixel(editor):
+    editor.metatiles.setCurrentRow(7)
+    editor.choose_color(int(shown(editor)[3, 5]) % 7+1)
+    click(editor, 5, 3)
+
+
+def test_a_stroke_leaves_the_slow_work_for_later(editor, monkeypatch, qapp):
+    window, calls = editor.w, []
+    window.budget_timer.stop()
+    monkeypatch.setattr(window, 'refresh_map', lambda: calls.append('map'))
+    monkeypatch.setattr(window.project, 'validate_expansion', lambda: calls.append('checks'))
+    icon = editor.metatiles.item(7).icon().cacheKey()
+    draw_a_pixel(editor)
+    assert edits(editor) and not calls and window.drawing_timer.isActive() and not window.budget_timer.isActive()
+    assert editor.metatiles.item(7).icon().cacheKey() != icon and window.windowTitle().startswith('*')
+    QTest.mousePress(editor.canvas, LEFT, NONE, spot(editor, 8, 8))
+    window.show_drawings()                    # Never in the middle of a stroke.
+    assert not calls and editor.canvas.draft is not None and window.drawing_timer.isActive()
+    editor.canvas.cancel()
+    window.show_drawings()
+    assert 'map' in calls and not window.drawing_timer.isActive() and not window.budget_timer.isActive()
+
+
+def test_the_main_window_catches_up(editor):
+    window = editor.w
+    before = window.tiles.item(7).icon().pixmap(32).toImage()
+    draw_a_pixel(editor)
+    window.show_drawings()
+    after = window.tiles.item(7).icon().pixmap(32).toImage()
+    assert after != before
+    window.stack.undo()
+    window.show_drawings()
+    assert window.tiles.item(7).icon().pixmap(32).toImage() == before
+
+
+def test_without_the_tile_window_the_map_follows_at_once(editor):
+    draw_a_pixel(editor)
+    editor.w.show_drawings()
+    editor.close()
+    drawn = editor.w.tiles.item(7).icon().pixmap(32).toImage()
+    editor.w.stack.undo()
+    assert not editor.w.drawing_timer.isActive() and editor.w.tiles.item(7).icon().pixmap(32).toImage() != drawn
+
+
+def test_loaded_pieces(project):
+    from ffmq_editor.metatile_editor import loaded
+    for area in project.rom.areas:
+        assert loaded(project, area.id).tolist() == [-1 if (r := resource_for(project.rom, area.id, s)) is None else r for s in range(256)]

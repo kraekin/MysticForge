@@ -103,6 +103,7 @@ class BattleEnemyWindow(QMainWindow):
     def pick_pose(self,*_):self.canvas.cancel();self.resource=None;self.refresh()
     def pick_cell(self,cell):self.canvas.cancel();self.resource=self.cells[cell][0];self.show_tile();self.preview(self.pixels)
     def show_lines(self,on):self.view.lines=on;self.view.update()
+    def redraw(self):self.refresh()
     def refresh(self,*_):
         if self.loading:return
         self.loading=True

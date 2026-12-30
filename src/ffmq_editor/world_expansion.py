@@ -1,5 +1,5 @@
 """Guarded bank-local overworld tables; seven optional nodes, stable original IDs."""
-from .rom import pc,FormatError
+from .rom import pc,places,FormatError
 from .layout_storage import cpu_address
 START=0xd0000
 POINTERS=START
@@ -95,7 +95,7 @@ def writes(p):
   result.extend([(at,bytes(table),'overworld spot names'),(operand,cpu_address(at).to_bytes(3,'little'),'overworld name table operand')])
  for address,original,target in PATCHES:
   old=b'\xbf'+original.to_bytes(3,'little');at=p.rom.find(address)
-  hits=[i for i in range(len(p.rom.data)) if p.rom.data.startswith(old,i)]
+  hits=places(p.rom.data,old)
   expected=[p.rom.find(a) for a,o,t in PATCHES if o==original]
   if hits!=sorted(expected):raise FormatError('Unexpected overworld table consumer')
   if p.rom.data[at:at+4]!=old:raise FormatError('Overworld loader guard failed')

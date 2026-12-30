@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt,QSize
 from PySide6.QtGui import QAction,QColor,QIcon,QKeySequence,QPainter,QPen,QPixmap,QShortcut
 from PySide6.QtWidgets import (QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QGridLayout,QLabel,QPushButton,QComboBox,QCheckBox,QListWidget,QListWidgetItem,QSplitter,QTabWidget,QButtonGroup,QFileDialog,QMenu,QMessageBox)
 from .panels import heading,hint
-from .pixels import pixel_changes,resource_for
+from .pixels import pixel_changes
 from .png_art import fit,read_png,write_png
 from .render import color_rgb,decode_3bpp,qimage
 from .tile_canvas import FRAME,Sheet,TileCanvas,tile_sheet
@@ -27,7 +27,8 @@ def composition_changes(project,tileset,tile,graphics,bits):
 
 def loaded(project,area_id):
     """The stored piece behind each of a map's 256 piece numbers. -1 where the map loads none."""
-    return np.array([-1 if (r:=resource_for(project.rom,area_id,s)) is None else r for s in range(256)])
+    banks=np.repeat(np.frombuffer(bytes(project.rom.attributes[project.rom.areas[area_id].attributes_id].raw[2:10]),dtype=np.uint8).astype(int),32)
+    return np.where(banks&128,-1,banks*32+np.arange(256)%32)
 
 def plural(n,word):return f'{n} {word}' if n==1 else f'{n} {word}s'
 
@@ -42,7 +43,7 @@ def picture_icon(rgba,size):
 class MetatileWindow(QMainWindow):
     def __init__(self,w):
         super().__init__(w);self.w=w;self.loading=False;self.tile=0;self.piece=0;self.quarter=0;self.whole=True;self.color=1;self.clipboard=None
-        self.spots=[];self.spot=0;self.center=(0,0);self.cell=(0,0);self.drawn={}
+        self.spots=[];self.spot=0;self.center=(0,0);self.cell=(0,0);self.drawn={};self.told=None
         self.setWindowTitle('Tile graphics');self.setMinimumSize(1080,740);self.resize(1360,820)
         root=QWidget();self.setCentralWidget(root);box=set_margins(QVBoxLayout(root),XL,L);top=set_margins(QHBoxLayout(),0,M);box.addLayout(top)
         top.addWidget(QLabel('Map'));self.context=QComboBox();self.context.setMaximumWidth(560);top.addWidget(self.context,1);top.addStretch(0);self.sync_areas()
@@ -152,7 +153,7 @@ class MetatileWindow(QMainWindow):
         if self.loading:return
         self.loading=True
         try:
-            self.canvas.cancel();self.sync_areas();w=self.w;project=w.project;area=w.rom.areas[self.area_id];self.read_map();self.tileset=project.tileset(self.area_id)
+            self.canvas.cancel();self.told=None;self.sync_areas();w=self.w;project=w.project;area=w.rom.areas[self.area_id];self.read_map();self.tileset=project.tileset(self.area_id)
             self.pieces,self.defaults=w.renderer.project_graphics(project,area.attributes_id);self.resources=loaded(project,self.area_id)
             self.colors=np.array([color_rgb(v) for v in project.palette(self.state.palette)],dtype=np.uint8).reshape(8,8,3)
             self.parts=np.frombuffer(project.fixed('metatile_graphics',self.tileset),dtype=np.uint8).reshape(128,4).astype(int);self.bits=np.frombuffer(project.fixed('metatile_attributes',self.tileset),dtype=np.uint8)
@@ -163,12 +164,19 @@ class MetatileWindow(QMainWindow):
             self.draw_icons();self.show_choice()
         finally:self.loading=False
         self.filter()
+    def redraw(self):
+        """Only drawings changed: the map, the maps that share them and the choices are the same."""
+        self.canvas.cancel();self.pieces,_=self.w.renderer.project_graphics(self.w.project,self.w.rom.areas[self.area_id].attributes_id);self.draw_icons();self.show_choice()
+        for i in range(self.also.count()):item=self.also.item(i);item.setIcon(self.metatiles.item(item.data(Qt.ItemDataRole.UserRole)).icon())
     def draw_icons(self):
-        for i in range(128):self.set_icon(self.metatiles,i,self.tiles_sheet([[i]]).rgba(self.pieces,self.colors),40)
+        def cut(sheet,columns,size):
+            whole=sheet.rgba(self.pieces,self.colors);return lambda i:whole[i//columns*size:i//columns*size+size,i%columns*size:i%columns*size+size]
+        tile=cut(self.tiles_sheet(np.arange(128).reshape(8,16)),16,16);slots=np.arange(256).reshape(16,16);piece=cut(Sheet(slots,np.zeros(slots.shape,dtype=bool),self.defaults[slots]),16,8)
+        for i in range(128):self.set_icon(self.metatiles,i,tile(i),40)
         for i in range(9):
             if i:self.set_icon(self.palette_box,i,np.concatenate([np.full((14,12,4),(*(int(v) for v in c),255),dtype=np.uint8) for c in self.colors[i-1]],1),None)
         for i in range(256):
-            rgba=Sheet([[i]],[[False]],[[self.defaults[i]]]).rgba(self.pieces,self.colors);self.set_icon(self.pieces_list,i,rgba,32);self.set_icon(self.graphics,i,rgba,32)
+            rgba=piece(i);self.set_icon(self.pieces_list,i,rgba,32);self.set_icon(self.graphics,i,rgba,32)
     def set_icon(self,view,index,rgba,size):
         """Only pictures that changed are drawn again."""
         key=(id(view),index);data=rgba.tobytes()
@@ -228,7 +236,9 @@ class MetatileWindow(QMainWindow):
         q=self.quarter;bits=int(self.bits[self.tile]);slot=int(self.parts[self.tile,q]);self.quarter_label.setText(f'{QUARTERS[q].capitalize()}: piece ${slot:02X}');self.mirrored.setChecked(bool(bits>>q&1));self.palette_box.setCurrentIndex(((bits>>4)&7)+1 if bits&128 else 0);self.graphics.setCurrentRow(slot)
     def show_uses(self):
         """Which tiles and maps change together with the chosen drawing."""
-        project=self.w.project;chosen={int(self.resources[s]) for s in self.chosen().slots.ravel()}-{-1};uses={};sets={}
+        now=(self.single,self.whole,self.tile,tuple(self.chosen().slots.ravel().tolist()))
+        if self.told==now:return
+        self.told=now;project=self.w.project;chosen={int(self.resources[s]) for s in self.chosen().slots.ravel()}-{-1};uses={};sets={}
         for a in project.rom.areas:
             key=(a.attributes_id,project.tileset(a.id),a.header[3]>>4)
             if key not in sets:
@@ -276,9 +286,9 @@ class MetatileWindow(QMainWindow):
         """Choose the quarter that was clicked. True if it has the colours that were on show."""
         before=self.colors[self.palette_row]
         if not self.single:
-            grid=self.tile_grid();self.quarter=row%2*2+column%2;self.tile=int(grid[row//2,column//2])
+            was=(self.tile,self.quarter,self.cell);grid=self.tile_grid();self.quarter=row%2*2+column%2;self.tile=int(grid[row//2,column//2])
             if self.view.currentIndex()==MAP and self.spots:self.cell=(row//2,column//2);place=(self.center[0]+row//2,self.center[1]+column//2);self.spots=[(int(y),int(x)) for y,x in np.argwhere(self.map==self.tile)];self.spot=self.spots.index(place)
-            self.show_choice()
+            if (self.tile,self.quarter,self.cell)!=was:self.show_choice()
         return np.array_equal(before,self.colors[self.palette_row])
     def mode(self):
         """The drawing tool, or None while clicks only choose a quarter."""

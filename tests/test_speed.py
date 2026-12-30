@@ -5,7 +5,7 @@ from ffmq_editor import events
 from ffmq_editor.event_editing import event_rom
 from ffmq_editor.layout_storage import ORIGINAL_SIZES
 from ffmq_editor.project import Project
-from ffmq_editor.rom import encode_map, pc
+from ffmq_editor.rom import encode_map, pc, places
 
 RECORDS = [('metatile_graphics', 3), ('metatile_attributes', 15), ('properties', 7), ('terrain_graphic', 40), ('treasure', 5), ('encounter', 9),
            ('formation', 12), ('world_node', 1), ('world_gate', 56), ('world_action', 0x16), ('monster_stat', 80), ('destination', pc(0x05F4A0)+9), ('destination', pc(0x05F89C)+4)]
@@ -56,3 +56,9 @@ def test_opening_does_not_compress_untouched_layouts(make_window, monkeypatch, e
     window.commit_changes({('layout', window.project.layout_id(16), 5): (window.project.get(('layout', window.project.layout_id(16), 5)), 77)}, 'paint')
     window.update_storage_budget()
     assert done and len({bytes(cells) for cells in done}) == 1   # only the painted one
+
+
+@pytest.mark.parametrize('pattern', [b'\xbf\x35\x87\x0b', b'\xff\xff', b'\x00\x00\x00', b'never in this ROM'])
+def test_searching_the_rom(base_rom, pattern):
+    data = base_rom.data[:0x80000]
+    assert places(data, pattern) == [i for i in range(len(data)) if data.startswith(pattern, i)]

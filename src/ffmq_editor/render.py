@@ -16,6 +16,10 @@ def decode_3bpp(raw):
             pixels[y,x] = ((raw[y*2] >> bit)&1) | (((raw[y*2+1]>>bit)&1)<<1) | (((raw[16+y]>>bit)&1)<<2)
     return pixels
 
+@lru_cache(maxsize=4096)
+def decoded(raw):
+    pixels=decode_3bpp(raw);pixels.flags.writeable=False;return pixels
+
 class Renderer:
     def __init__(self, rom):
         self.rom = rom
@@ -46,7 +50,7 @@ class Renderer:
             if selector&128:continue
             for t in range(32):
                 resource=selector*32+t
-                if resource in changed:tiles[slot*32+t]=decode_3bpp(project.fixed('terrain_graphic',resource))
+                if resource in changed:tiles[slot*32+t]=decoded(project.fixed('terrain_graphic',resource))
         return tiles,palettes
 
     def metatiles(self, project, area_id, flags=None, frame=0):

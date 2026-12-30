@@ -128,6 +128,12 @@ def encode_map(cells: bytes) -> bytes:
     commands.append(0)
     return len(commands).to_bytes(2, "little") + commands + literals
 
+def places(data,pattern):
+    """Every offset at which a byte pattern starts."""
+    found=[];at=data.find(pattern)
+    while at>=0:found.append(at);at=data.find(pattern,at+1)
+    return found
+
 def decode_rle(data: bytes, start: int) -> bytes:
     """Bank 0B:86EA: length counts encoded payload bytes."""
     length = u16(data, start)

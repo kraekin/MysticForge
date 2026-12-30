@@ -1,7 +1,7 @@
 """Drawing straight on whole tiles, which the game puts together from 8x8 pieces."""
 import numpy as np
 from PySide6.QtCore import QRect,Qt
-from PySide6.QtGui import QColor,QPainter,QPen
+from PySide6.QtGui import QColor,QPainter,QPen,QPixmap
 from PySide6.QtWidgets import QWidget
 from .render import qimage
 
@@ -33,7 +33,7 @@ class TileCanvas(QWidget):
     LARGEST=32
     def __init__(self,editor):
         super().__init__();self.editor=editor;self.sheet=None;self.pieces=None;self.colors=None;self.resources=None;self.frame=None;self.tiled=True;self.lines=True
-        self.draft=None;self.last=None;self.color=0;self.allowed=None;self.setMinimumSize(340,340);self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.draft=None;self.last=None;self.color=0;self.grid=(None,None);self.allowed=None;self.setMinimumSize(340,340);self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
     def show_sheet(self,sheet,pieces,colors,resources,frame,tiled):
         self.sheet,self.pieces,self.colors,self.resources,self.frame,self.tiled=sheet,pieces,colors,resources,frame,tiled;self.update()
     def place(self):
@@ -45,14 +45,21 @@ class TileCanvas(QWidget):
     def paintEvent(self,event):
         if self.sheet is None:return
         p=QPainter(self);left,top,zoom=self.place();w,h=self.sheet.columns*8,self.sheet.rows*8;p.drawImage(QRect(left,top,w*zoom,h*zoom),qimage(self.picture()))
-        if self.lines:
+        if self.lines:p.drawPixmap(left,top,self.grid_picture(w,h,zoom))
+        if self.frame:
+            r,c,rows,columns=self.frame;p.setPen(QPen(QColor(FRAME),2));p.drawRect(QRect(left+c*8*zoom-1,top+r*8*zoom-1,columns*8*zoom+2,rows*8*zoom+2))
+    def grid_picture(self,w,h,zoom):
+        """The lines take longer to draw than the art, so they are drawn once and kept."""
+        scale=self.devicePixelRatioF();key=(w,h,zoom,self.tiled,scale)
+        if self.grid[0]!=key:
+            grid=QPixmap(round((w*zoom+1)*scale),round((h*zoom+1)*scale));grid.setDevicePixelRatio(scale);grid.fill(Qt.GlobalColor.transparent);p=QPainter(grid)
             for step,alpha in ((1,60),(8,150),(16,255)):
                 if step*zoom<12 or step==16 and not self.tiled:continue
                 p.setPen(QPen(QColor(120,128,140,alpha),1))
-                for x in range(0,w+1,step):p.drawLine(left+x*zoom,top,left+x*zoom,top+h*zoom)
-                for y in range(0,h+1,step):p.drawLine(left,top+y*zoom,left+w*zoom,top+y*zoom)
-        if self.frame:
-            r,c,rows,columns=self.frame;p.setPen(QPen(QColor(FRAME),2));p.drawRect(QRect(left+c*8*zoom-1,top+r*8*zoom-1,columns*8*zoom+2,rows*8*zoom+2))
+                for x in range(0,w+1,step):p.drawLine(x*zoom,0,x*zoom,h*zoom)
+                for y in range(0,h+1,step):p.drawLine(0,y*zoom,w*zoom,y*zoom)
+            p.end();self.grid=(key,grid)
+        return self.grid[1]
     def pixel(self,event):
         if self.sheet is None:return None
         left,top,zoom=self.place();x,y=int(event.position().x()-left)//zoom,int(event.position().y()-top)//zoom;return (x,y) if 0<=x<self.sheet.columns*8 and 0<=y<self.sheet.rows*8 else None
